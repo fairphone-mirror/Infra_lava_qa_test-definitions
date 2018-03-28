@@ -47,7 +47,7 @@ initialize_adb() {
 
     all_devices="$(adb devices | grep -w device | awk '{print $1}' | tr "\n" ',')"
     all_devices=${all_devices%?} # remove trailing ','
-    num_devices="$(echo "${all_devices}" | wc -l)"
+    num_devices="$(echo "${all_devices}" | tr ',' "\n" | wc -l)"
     if [ "${num_devices}" -eq 0 ]; then
         error_fatal "No devices found!"
     fi
