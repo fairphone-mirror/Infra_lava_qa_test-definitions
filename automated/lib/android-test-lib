@@ -90,7 +90,7 @@ adb_root() {
         else
             # When restarting adb on a remote device the connection is lost (and adb root will not properly terminate).
             # Work around this behavior.
-            is_tcpip_connection=$(( $(adb devices | grep -wce '[0-9\.]*:[0-9]*') == 1 ? true : false ))
+            is_tcpip_connection=$(( $(echo "${device}" | grep -wce '[0-9\.]*:[0-9]*') == 1 ? true : false ))
             timeout 15 adb -s "$device" root
             if $is_tcpip_connection; then
                 timeout 30 adb connect "${device}"
