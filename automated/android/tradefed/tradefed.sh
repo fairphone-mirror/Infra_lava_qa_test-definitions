@@ -21,8 +21,7 @@ AP_SSID=""
 AP_KEY=""
 
 usage() {
-    # TODO beautify the -n parameter, use CSV: https://stackoverflow.com/a/918931
-    echo "Usage: $0 [-o timeout] [-n serialno[\nserialno2\n...]] [-c cts_url] [-t test_params] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
+    echo "Usage: $0 [-o timeout] [-n <serialno|host[:port]>[,<serialno|host[:port]>,...] ] [-c cts_url] [-t test_params] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
     exit 1
 }
 
@@ -87,5 +86,4 @@ adb_join_wifi "${AP_SSID}" "${AP_KEY}"
 # Run tradefed test.
 info_msg "About to run tradefed shell on device ${ANDROID_SERIAL}"
 
-serialsCSV="$(as=$(echo "$ANDROID_SERIALS" | tr "\n" ','); as=${as%?}; echo "$as")"
-./tradefed-runner.py -t "${TEST_PARAMS}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -s "${serialsCSV}"
+./tradefed-runner.py -t "${TEST_PARAMS}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -s "${ANDROID_SERIALS}"

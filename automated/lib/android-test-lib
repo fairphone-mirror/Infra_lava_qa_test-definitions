@@ -45,7 +45,8 @@ initialize_adb() {
     fi
     adb devices
 
-    all_devices="$(adb devices | grep -w device | awk '{print $1}')"
+    all_devices="$(adb devices | grep -w device | awk '{print $1}' | tr "\n" ',')"
+    all_devices=${all_devices%?} # remove trailing ','
     num_devices="$(echo "${all_devices}" | wc -l)"
     if [ "${num_devices}" -eq 0 ]; then
         error_fatal "No devices found!"
@@ -59,22 +60,21 @@ initialize_adb() {
         fi
         export ANDROID_SERIAL
         ANDROID_SERIALS="${ANDROID_SERIAL}"
-        export ANDROID_SERIALS
-        info_msg "Default adb device: ${ANDROID_SERIAL}"
     else
         unset ANDROID_SERIAL
         ANDROID_SERIALS="$all_devices"
-        export ANDROID_SERIALS
-        info_msg "Default adb device list: $(dl=$(echo "$ANDROID_SERIALS" | tr "\n" ','); dl=${dl%?}; echo "$dl")"
     fi
 
-    for device in ${ANDROID_SERIALS}; do
+    export ANDROID_SERIALS
+    info_msg "Default adb devices: ${ANDROID_SERIALS}"
+
+    IFS=$','; for device in ${ANDROID_SERIALS}; do
         if adb -s "${device}" shell echo "Testing adb connectivity"; then
             info_msg "Connected to device ${device} successfully"
         else
             error_msg "Unable to connect to device ${device}"
         fi
-    done
+    done; unset IFS
 
     # disable debug
     set +x
@@ -84,7 +84,7 @@ adb_root() {
     if [ -z "${ANDROID_SERIALS}" ]; then
         ANDROID_SERIALS="${ANDROID_SERIAL}"
     fi
-    for device in ${ANDROID_SERIALS}; do
+    IFS=$','; for device in ${ANDROID_SERIALS}; do
         if [ "$(adb -s "$device" shell whoami)" = "root" ]; then
             echo "DUT already has adbd running as root"
         else
@@ -104,7 +104,7 @@ adb_root() {
             # After adb root, device number within the USB bus changes.
             adb_debug_info
         fi
-    done
+    done; unset IFS
 }
 
 wait_boot_completed() {
@@ -115,7 +115,7 @@ wait_boot_completed() {
         ANDROID_SERIALS="${ANDROID_SERIAL}"
     fi
 
-    for device in ${ANDROID_SERIALS}; do
+    IFS=$','; for device in ${ANDROID_SERIALS}; do
         boot_completed=false
         end=$(( $(date +%s) + timeout ))
         while [ "$(date +%s)" -lt "$end" ]; do
@@ -132,7 +132,7 @@ wait_boot_completed() {
         else
             error_msg "wait_boot_completed timed out after ${timeout} seconds on ${device}"
         fi
-    done
+    done; unset IFS
 }
 
 wait_homescreen() {
@@ -150,7 +150,7 @@ wait_homescreen() {
     # which is used to check the display of homescreen.
     # if there is not such disablesuspend.sh script, then use the default check
 
-    for device in ${ANDROID_SERIALS}; do
+    IFS=$','; for device in ${ANDROID_SERIALS}; do
         if adb_shell_which "disablesuspend.sh" "${device}"; then
             if adb -s "${device}" shell /system/bin/disablesuspend.sh; then
                 info_msg "Target booted to homescreen successfully."
@@ -174,7 +174,7 @@ wait_homescreen() {
         else
             error_msg "wait_homescreen timed out after ${timeout} seconds"
         fi
-    done
+    done; unset IFS
 }
 
 detect_abi() {
@@ -262,12 +262,12 @@ disable_suspend() {
         ANDROID_SERIALS="${ANDROID_SERIAL}"
     fi
 
-    for device in ${ANDROID_SERIALS}; do
+    IFS=$','; for device in ${ANDROID_SERIALS}; do
         echo "Now disable the suspend feature on ${device}..."
         adb -s "${device}" shell input keyevent 82  ##unlock the home screen
         adb -s "${device}" shell "echo lock_me > /sys/power/wake_lock"
         echo "The suspend feature is disabled."
-    done
+    done; unset IFS
 }
 
 parse_common_args() {
