@@ -33,97 +33,138 @@ initialize_adb() {
     set -x
     adb_debug_info
     adb start-server
-    timeout 600 adb wait-for-device || error_fatal "Device NOT found!"
+    total_num_devices="$(adb devices | grep -ve '^$' -ve '^*' | tail -n +2 | wc -l)"
+    # Wait for a specific device if the serial number is set, otherwise wait only if there is only
+    # one or no device currently connected. adb will fail if multiple devices are visible and -s is
+    # not specified.
+    # Handling wait for multiple devices that could be in various states is not implemented here.
+    if [ -n "${ANDROID_SERIAL}" ]; then
+        timeout 600 adb wait-for-device -s "${ANDROID_SERIAL}" || error_fatal "Device ${ANDROID_SERIAL} NOT found!"
+    elif [ "${total_num_devices}" -le 1 ]; then
+        timeout 600 adb wait-for-device || error_fatal "No device found!"
+    fi
     adb devices
 
-    if [ -z "${ANDROID_SERIAL}" ]; then
-        number="$(adb devices | grep -wc 'device')"
-        if [ "${number}" -gt 1 ]; then
-            error_msg "More than one device or emulator found! Please set ANDROID_SERIAL from test script."
-        elif [ "${number}" -eq 1 ]; then
-            ANDROID_SERIAL="$(adb get-serialno)"
-        else
-            error_msg "Device NOT found"
-        fi
+    all_devices="$(adb devices | grep -w device | awk '{print $1}')"
+    num_devices="$(echo "${all_devices}" | wc -l)"
+    if [ "${num_devices}" -eq 0 ]; then
+        error_fatal "No devices found!"
     fi
-    export ANDROID_SERIAL
-    info_msg "Default adb device: ${ANDROID_SERIAL}"
 
-    if adb shell echo "Testing adb connectivity"; then
-        info_msg "Connected to device ${ANDROID_SERIAL} successfully"
+    if [ "${num_devices}" -eq 1 ]; then
+        if [ -z "${ANDROID_SERIAL}" ]; then
+            ANDROID_SERIAL="$(adb get-serialno)"
+        elif [ "${ANDROID_SERIAL}" != "$(adb get-serialno)"]; then
+            error_fatal "Device ${ANDROID_SERIAL} unexpectedly unavailable."
+        fi
+        export ANDROID_SERIAL
+        ANDROID_SERIALS="${ANDROID_SERIAL}"
+        export ANDROID_SERIALS
+        info_msg "Default adb device: ${ANDROID_SERIAL}"
     else
-        error_msg "Unable to connect to device ${ANDROID_SERIAL}"
+        unset ANDROID_SERIAL
+        ANDROID_SERIALS="$all_devices"
+        export ANDROID_SERIALS
+        info_msg "Default adb device list: $(dl=$(echo "$ANDROID_SERIALS" | tr "\n" ','); dl=${dl%?}; echo "$dl")"
     fi
+
+    for device in ${ANDROID_SERIALS}; do
+        if adb -s "${device}" shell echo "Testing adb connectivity"; then
+            info_msg "Connected to device ${device} successfully"
+        else
+            error_msg "Unable to connect to device ${device}"
+        fi
+    done
+
     # disable debug
     set +x
 }
 
 adb_root() {
-    if [ "$(adb shell whoami)" = "root" ]; then
-        echo "DUT already has adbd running as root"
-    else
-        adb root
-        timeout 600 adb wait-for-device || error_msg "Device NOT found!"
-        adb devices
-        # After adb root, device number within the USB bus changes.
-        adb_debug_info
+    if [ -z "${ANDROID_SERIALS}" ]; then
+        ANDROID_SERIALS="${ANDROID_SERIAL}"
     fi
+    for device in ${ANDROID_SERIALS}; do
+        if [ "$(adb -s "$device" shell whoami)" = "root" ]; then
+            echo "DUT already has adbd running as root"
+        else
+            adb -s "$device" root
+            timeout 600 adb -s "$device" wait-for-device || error_msg "Device NOT found!"
+            adb devices
+            # After adb root, device number within the USB bus changes.
+            adb_debug_info
+        fi
+    done
 }
 
 wait_boot_completed() {
     [ "$#" -ne 1 ] && error_msg "Usage: wait_for_boot_completed timeout_in_seconds"
     timeout="$1"
-    end=$(( $(date +%s) + timeout ))
 
-    boot_completed=false
-    while [ "$(date +%s)" -lt "$end" ]; do
-        if adb shell getprop sys.boot_completed | grep "1"; then
-            boot_completed=true
-            break
+    if [ -z "${ANDROID_SERIALS}" ]; then
+        ANDROID_SERIALS="${ANDROID_SERIAL}"
+    fi
+
+    for device in ${ANDROID_SERIALS}; do
+        boot_completed=false
+        end=$(( $(date +%s) + timeout ))
+        while [ "$(date +%s)" -lt "$end" ]; do
+            if adb -s "$device" shell getprop sys.boot_completed | grep "1"; then
+                boot_completed=true
+                break
+            else
+                sleep 3
+            fi
+        done
+
+        if "${boot_completed}"; then
+            info_msg "Target ${device} booted up completely."
         else
-            sleep 3
+            error_msg "wait_boot_completed timed out after ${timeout} seconds on ${device}"
         fi
     done
-
-    if "${boot_completed}"; then
-        info_msg "Target booted up completely."
-    else
-        error_msg "wait_boot_completed timed out after ${timeout} seconds"
-    fi
 }
 
 wait_homescreen() {
     [ "$#" -ne 1 ] && error_msg "Usage: wait_homescreen timeout_in_seconds"
+
+    if [ -z "${ANDROID_SERIALS}" ]; then
+        ANDROID_SERIALS="${ANDROID_SERIAL}"
+    fi
+
+    timeout="$1"
 
     # call disablesuspend.sh if it exists
     # on some builds, the launcher package might not be com.android.launcher,
     # in this case we expect the build to have this disablesuspend.sh script
     # which is used to check the display of homescreen.
     # if there is not such disablesuspend.sh script, then use the default check
-    if adb_shell_which disablesuspend.sh; then
-        if adb shell /system/bin/disablesuspend.sh; then
-            info_msg "Target booted to homescreen successfully."
-            return
-        fi
-    fi
 
-    timeout="$1"
-    end=$(( $(date +%s) + timeout ))
-    homescreen_displayed=false
-    while [ "$(date +%s)" -lt "$end" ]; do
-        if adb logcat -sd ActivityManager:I | grep "Displayed com.android.launcher"; then
-            homescreen_displayed=true
-            break
+    for device in ${ANDROID_SERIALS}; do
+        if adb_shell_which "disablesuspend.sh" "${device}"; then
+            if adb -s "${device}" shell /system/bin/disablesuspend.sh; then
+                info_msg "Target booted to homescreen successfully."
+                continue
+            fi
+        fi
+
+        end=$(( $(date +%s) + timeout ))
+        homescreen_displayed=false
+        while [ "$(date +%s)" -lt "$end" ]; do
+            if adb -s "${device}" logcat -sd ActivityManager:I | grep "Displayed com.android.launcher"; then
+                homescreen_displayed=true
+                break
+            else
+                sleep 3
+            fi
+        done
+
+        if "${homescreen_displayed}"; then
+            info_msg "Target booted to homescreen successfully."
         else
-            sleep 3
+            error_msg "wait_homescreen timed out after ${timeout} seconds"
         fi
     done
-
-    if "${homescreen_displayed}"; then
-        info_msg "Target booted to homescreen successfully."
-    else
-        error_msg "wait_homescreen timed out after ${timeout} seconds"
-    fi
 }
 
 detect_abi() {
@@ -188,11 +229,16 @@ adb_pull() {
 }
 
 adb_shell_which() {
-    [ "$#" -ne 1 ] && error_msg "Usage: adb_shell_which <cmd>"
+    if [ "$#" -eq 2 ]; then
+        ANDROID_SERIAL="$2" # command parameter takes precedence over the global parameter
+    fi
+    if [ -z "${ANDROID_SERIAL}" ] || [ "$#" -ne 1 -a "$#" -ne 2 ]; then
+        error_msg "Usage: adb_shell_which <cmd> <serial>, or ANDROID_SERIAL=<serial> adb_shell_which <cmd>"
+    fi
     cmd="$1"
     # Only latest version adb able to return exit code.
     # Check if output of which is empty is a more reliable way.
-    which_output="$(adb shell "echo which ${cmd} | su")"
+    which_output="$(adb -s ${ANDROID_SERIAL} shell "echo which ${cmd} | su")"
     info_msg "Output of which: *${which_output}*"
     if [ -n "${which_output}" ]; then
         return 0
@@ -202,10 +248,16 @@ adb_shell_which() {
 }
 
 disable_suspend() {
-   echo "Now disable the suspend feature..."
-   adb shell input keyevent 82  ##unlock the home screen
-   adb shell "echo lock_me > /sys/power/wake_lock"
-   echo "The suspend feature is disabled."
+    if [ -z "${ANDROID_SERIALS}" ]; then
+        ANDROID_SERIALS="${ANDROID_SERIAL}"
+    fi
+
+    for device in ${ANDROID_SERIALS}; do
+        echo "Now disable the suspend feature on ${device}..."
+        adb -s "${device}" shell input keyevent 82  ##unlock the home screen
+        adb -s "${device}" shell "echo lock_me > /sys/power/wake_lock"
+        echo "The suspend feature is disabled."
+    done
 }
 
 parse_common_args() {

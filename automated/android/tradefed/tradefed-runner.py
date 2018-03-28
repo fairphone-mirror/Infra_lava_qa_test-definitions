@@ -20,7 +20,7 @@ import py_test_lib  # nopep8
 OUTPUT = '%s/output' % os.getcwd()
 RESULT_FILE = '%s/result.txt' % OUTPUT
 TRADEFED_STDOUT = '%s/tradefed-stdout.txt' % OUTPUT
-TRADEFED_LOGCAT = '%s/tradefed-logcat.txt' % OUTPUT
+TRADEFED_LOGCAT = '%s/tradefed-logcat-%s.txt' % (OUTPUT, '%s')
 TEST_PARAMS = ''
 AGGREGATED = 'aggregated'
 ATOMIC = 'atomic'
@@ -146,6 +146,9 @@ parser.add_argument('-r', dest='RESULTS_FORMAT', required=False,
                     help="The format of the saved results. 'aggregated' means number of \
                     passed and failed tests are recorded for each module. 'atomic' means \
                     each test result is recorded separately")
+parser.add_argument('-s', dest='ANDROID_SERIALS_CSV', required=False,
+                    help="Comma-separated list of serial numbers to be used in the test. \
+                    If this is not specified, exactly one device must visible to adb.")
 
 ## The total number of failed test cases to be printed for this job
 ## Print too much failures would cause the lava job timed out
@@ -175,9 +178,25 @@ formatter = logging.Formatter('%(asctime)s - %(name)s: %(levelname)s: %(message)
 ch.setFormatter(formatter)
 logger.addHandler(ch)
 
+ANDROID_SERIALS = args.ANDROID_SERIALS_CSV.split(',') \
+    if args.ANDROID_SERIALS_CSV is not None else None
+if ANDROID_SERIALS is None:
+    try:
+        output = subprocess.check_output(['adb', 'get-serialno'], stderr=subprocess.STDOUT).strip()
+        ANDROID_SERIALS = [output]
+    except subprocess.CalledProcessError as e:
+        logger.error("Exactly one device must be present if not providing serial numbers (error: %s)" \
+            % e.output)
+        sys.exit(1)
+
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
-tradefed_logcat_out = open(TRADEFED_LOGCAT, 'w')
-tradefed_logcat = subprocess.Popen(['adb', 'logcat'], stdout=tradefed_logcat_out)
+tradefed_logcat_outs = []
+tradefed_logcats = []
+
+for serial in ANDROID_SERIALS
+    tradefed_logcat_out = open(TRADEFED_LOGCAT % serial, 'w')
+    tradefed_logcat_outs.append(tradefed_logcat_out)
+    tradefed_logcats.append(subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=tradefed_logcat_out))
 
 logger.info('Test params: %s' % args.TEST_PARAMS)
 logger.info('Starting tradefed shell test...')
@@ -217,23 +236,24 @@ while child.isalive():
     subprocess.call('echo')
     subprocess.call(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
-    adb_command = "adb shell echo OK"
-    adb_check = subprocess.Popen(shlex.split(adb_command))
-    if adb_check.wait() != 0:
-        logger.debug('adb connection lost! Trying to dump logs of all invocations...')
-        child.sendline('d l')
-        time.sleep(30)
-        subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
-        logger.debug('"adb devices" output')
-        subprocess.call(['adb', 'devices'])
-        logger.error('adb connection lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
-        time.sleep(300)
-        child.terminate(force=True)
-        result = 'check-adb-connectivity fail'
-        py_test_lib.add_result(RESULT_FILE, result)
-        break
-    else:
-        logger.info('adb device is alive')
+    adb_command = "adb -s %s shell echo OK"
+    for serial in ANDROID_SERIALS:
+        adb_check = subprocess.Popen(shlex.split(adb_command % serial))
+        if adb_check.wait() != 0:
+            logger.debug('adb connection to %s lost! Trying to dump logs of all invocations...' % serial)
+            child.sendline('d l')
+            time.sleep(30)
+            subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
+            logger.debug('"adb devices" output')
+            subprocess.call(['adb', 'devices'])
+            logger.error('adb connection to %s lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!' % serial)
+            time.sleep(300)
+            child.terminate(force=True)
+            result = 'check-adb-connectivity fail (%s)' % serial
+            py_test_lib.add_result(RESULT_FILE, result)
+            break
+        else:
+            logger.info('adb device %s is alive' % serial)
 
     # Check if all tests finished every minute.
     m = child.expect(['ResultReporter: Full Result:',
@@ -269,8 +289,8 @@ else:
     py_test_lib.add_result(RESULT_FILE, 'tradefed-test-run pass')
 
 logger.info('Tradefed test finished')
-tradefed_logcat.kill()
-tradefed_logcat_out.close()
+for logcat in tradefed_logcats: logcat.kill()
+for out in tradefed_logcat_outs: out.close()
 tradefed_stdout.close()
 if vts_monitor_enabled:
     monitor_vts_output.kill()
