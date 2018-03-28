@@ -193,7 +193,7 @@ tradefed_stdout = open(TRADEFED_STDOUT, 'w')
 tradefed_logcat_outs = []
 tradefed_logcats = []
 
-for serial in ANDROID_SERIALS
+for serial in ANDROID_SERIALS:
     tradefed_logcat_out = open(TRADEFED_LOGCAT % serial, 'w')
     tradefed_logcat_outs.append(tradefed_logcat_out)
     tradefed_logcats.append(subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=tradefed_logcat_out))
