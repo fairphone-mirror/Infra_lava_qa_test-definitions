@@ -237,6 +237,7 @@ while child.isalive():
     subprocess.call(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
     adb_command = "adb -s %s shell echo OK"
+    have_living_devices = False
     for serial in ANDROID_SERIALS:
         adb_check = subprocess.Popen(shlex.split(adb_command % serial))
         if adb_check.wait() != 0:
@@ -246,14 +247,18 @@ while child.isalive():
             subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
             logger.debug('"adb devices" output')
             subprocess.call(['adb', 'devices'])
-            logger.error('adb connection to %s lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!' % serial)
-            time.sleep(300)
-            child.terminate(force=True)
-            result = 'check-adb-connectivity fail (%s)' % serial
-            py_test_lib.add_result(RESULT_FILE, result)
-            break
+            logger.warning('adb connection to %s lost! Trying to continue with remaining devices' % serial)
         else:
             logger.info('adb device %s is alive' % serial)
+            have_living_devices = True
+
+    if not have_living_devices:
+        logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
+        time.sleep(300)
+        child.terminate(force=True)
+        result = 'check-adb-connectivity fail'
+        py_test_lib.add_result(RESULT_FILE, result)
+        break
 
     # Check if all tests finished every minute.
     m = child.expect(['ResultReporter: Full Result:',
