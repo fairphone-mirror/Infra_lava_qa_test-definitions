@@ -30,10 +30,29 @@ class Device:
     def __init__(self, serial_or_address):
         self.serial_or_address = serial_or_address
         self.connection_is_tcpip = bool(Device.ip_port_rx.match(serial_or_address))
+        self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
+        self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=self.tradefed_logcat_out)
+
+    def check_available(timeout=30):
+        return subprocess.call('timeout', timeout, 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK') == 0
+
     def try_reconnect(self):
         if not self.connection_is_tcpip:
             return False
-        return subprocess.call(['adb', 'connect', serial_or_address]) == 0
+        # adb may not yet have realized that the connection is broken
+        subprocess.call(['adb', 'disconnect', self.serial_or_address])
+        if subprocess.call(['adb', 'connect', self.serial_or_address]) != 0:
+            return False
+        if not self.check_available():
+            return False
+        # reestablish logcat connection
+        self.tradefed_logcat.kill()
+        self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=self.tradefed_logcat_out)
+        return True
+
+    def disconnect(self):
+        self.tradefed_logcat.kill()
+        self.tradefed_logcat_out.close()
 
 def result_parser(xml_file, result_format):
     etree_file = open(xml_file, 'rb')
@@ -156,7 +175,7 @@ parser.add_argument('-r', dest='RESULTS_FORMAT', required=False,
                     passed and failed tests are recorded for each module. 'atomic' means \
                     each test result is recorded separately")
 parser.add_argument('-s', dest='ANDROID_SERIALS_CSV', required=False,
-                    help="Comma-separated list of serial numbers to be used in the test. \
+                    help="Comma-separated list of serial numbers or IP addresses of devices to be used in the test. \
                     If this is not specified, exactly one device must visible to adb.")
 
 ## The total number of failed test cases to be printed for this job
@@ -198,16 +217,11 @@ if ANDROID_SERIALS is None:
             % e.output)
         sys.exit(1)
 
-devices = { serial_or_address: Device(serial_or_address) for serial_or_address in ANDROID_SERIALS }
-
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
-tradefed_logcat_outs = []
-tradefed_logcats = []
 
-for serial in devices:
-    tradefed_logcat_out = open(TRADEFED_LOGCAT % serial, 'w')
-    tradefed_logcat_outs.append(tradefed_logcat_out)
-    tradefed_logcats.append(subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=tradefed_logcat_out))
+# NOTE: Don't depend on the serial or IP of the device as identifier, as this may potentially change
+# at runtime (even though this case is not yet considered).
+devices = [ Device(serial_or_address) for serial_or_address in ANDROID_SERIALS ]
 
 logger.info('Test params: %s' % args.TEST_PARAMS)
 logger.info('Starting tradefed shell test...')
@@ -247,32 +261,24 @@ while child.isalive():
     subprocess.call('echo')
     subprocess.call(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
-    adb_command = "adb -s %s shell echo OK"
     have_living_devices = False
-    for serial, device in devices.iteritems():
-        adb_check = subprocess.Popen(shlex.split(adb_command % serial))
-        if adb_check.wait() != 0:
-            logger.debug('adb connection to %s lost! Trying to reconnect...' % serial)
-            reconnect_success = False
-            if device.try_reconnect():
-                logger.debug('Successfully reconnected to %s, checking adb access...' % serial)
-                adb_check = subprocess.Popen(shlex.split(adb_command % serial))
-                if adb_check.wait() == 0:
-                    reconnect_success = True
-                    logger.debug('Successfully reconnected to %s!' % serial)
-
-            if not reconnect_success:
-                logger.warning('adb connection to %s lost and reconnect failed! Trying to continue with remaining devices' % serial)
-
-            logger.debug('Dumping state of adb/usb devices.')
-            child.sendline('d l')
-            time.sleep(30)
-            subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
-            logger.debug('"adb devices" output')
-            subprocess.call(['adb', 'devices'])
-        else:
-            logger.info('adb device %s is alive' % serial)
+    for device in devices:
+        if device.check_available(timeout=30):
+            logger.info('adb device %s is alive' % device.serial_or_address)
             have_living_devices = True
+            continue
+
+        logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
+        if device.try_reconnect():
+            logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
+        else
+            logger.warning('adb connection to %s lost and reconnect failed! Trying to continue with remaining devices' % device.serial_or_address)
+
+        logger.debug('Dumping state of adb/usb devices.')
+        child.sendline('d l')
+        subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
+        logger.debug('"adb devices" output')
+        subprocess.call(['adb', 'devices'])
 
     if not have_living_devices:
         logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
@@ -316,8 +322,9 @@ else:
     py_test_lib.add_result(RESULT_FILE, 'tradefed-test-run pass')
 
 logger.info('Tradefed test finished')
-for logcat in tradefed_logcats: logcat.kill()
-for out in tradefed_logcat_outs: out.close()
+for device in devices:
+    device.disconnect()
+
 tradefed_stdout.close()
 if vts_monitor_enabled:
     monitor_vts_output.kill()
