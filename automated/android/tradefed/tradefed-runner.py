@@ -254,7 +254,7 @@ while child.isalive():
         if adb_check.wait() != 0:
             logger.debug('adb connection to %s lost! Trying to reconnect...' % serial)
             reconnect_success = False
-            if device.try_reconnect(subprocess):
+            if device.try_reconnect():
                 logger.debug('Successfully reconnected to %s, checking adb access...' % serial)
                 adb_check = subprocess.Popen(shlex.split(adb_command % serial))
                 if adb_check.wait() == 0:
