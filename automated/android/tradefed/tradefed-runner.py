@@ -31,7 +31,7 @@ class Device:
         self.serial_or_address = serial_or_address
         self.connection_is_tcpip = bool(Device.ip_port_rx.match(serial_or_address))
         self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
-        self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=self.tradefed_logcat_out)
+        self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
 
     def check_available(timeout=30):
         return subprocess.call('timeout', timeout, 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK') == 0
@@ -47,7 +47,7 @@ class Device:
             return False
         # reestablish logcat connection
         self.tradefed_logcat.kill()
-        self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=self.tradefed_logcat_out)
+        self.tradefed_logcat = subprocess.Popen(['adb', '-s', self.serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
         return True
 
     def disconnect(self):
