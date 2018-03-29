@@ -25,6 +25,15 @@ TEST_PARAMS = ''
 AGGREGATED = 'aggregated'
 ATOMIC = 'atomic'
 
+class Device:
+    ip_port_rx = re.compile("^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$")
+    def __init__(self, serial_or_address):
+        self.serial_or_address = serial_or_address
+        self.connection_is_tcpip = bool(Device.ip_port_rx.match(serial_or_address))
+    def try_reconnect(self):
+        if not self.connection_is_tcpip:
+            return False
+        return subprocess.call(['adb', 'connect', serial_or_address]) == 0
 
 def result_parser(xml_file, result_format):
     etree_file = open(xml_file, 'rb')
@@ -189,11 +198,13 @@ if ANDROID_SERIALS is None:
             % e.output)
         sys.exit(1)
 
+devices = { serial_or_address: Device(serial_or_address) for serial_or_address in ANDROID_SERIALS }
+
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
 tradefed_logcat_outs = []
 tradefed_logcats = []
 
-for serial in ANDROID_SERIALS:
+for serial in devices:
     tradefed_logcat_out = open(TRADEFED_LOGCAT % serial, 'w')
     tradefed_logcat_outs.append(tradefed_logcat_out)
     tradefed_logcats.append(subprocess.Popen(['adb', '-s', serial, 'logcat'], stdout=tradefed_logcat_out))
@@ -238,16 +249,27 @@ while child.isalive():
     logger.info('Checking adb connectivity...')
     adb_command = "adb -s %s shell echo OK"
     have_living_devices = False
-    for serial in ANDROID_SERIALS:
+    for serial, device in devices.iteritems():
         adb_check = subprocess.Popen(shlex.split(adb_command % serial))
         if adb_check.wait() != 0:
-            logger.debug('adb connection to %s lost! Trying to dump logs of all invocations...' % serial)
+            logger.debug('adb connection to %s lost! Trying to reconnect...' % serial)
+            reconnect_success = False
+            if device.try_reconnect(subprocess):
+                logger.debug('Successfully reconnected to %s, checking adb access...' % serial)
+                adb_check = subprocess.Popen(shlex.split(adb_command % serial))
+                if adb_check.wait() == 0:
+                    reconnect_success = True
+                    logger.debug('Successfully reconnected to %s!' % serial)
+
+            if not reconnect_success:
+                logger.warning('adb connection to %s lost and reconnect failed! Trying to continue with remaining devices' % serial)
+
+            logger.debug('Dumping state of adb/usb devices.')
             child.sendline('d l')
             time.sleep(30)
             subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
             logger.debug('"adb devices" output')
             subprocess.call(['adb', 'devices'])
-            logger.warning('adb connection to %s lost! Trying to continue with remaining devices' % serial)
         else:
             logger.info('adb device %s is alive' % serial)
             have_living_devices = True
