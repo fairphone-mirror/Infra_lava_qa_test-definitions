@@ -271,7 +271,7 @@ while child.isalive():
         logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
         if device.try_reconnect():
             logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
-        else
+        else:
             logger.warning('adb connection to %s lost and reconnect failed! Trying to continue with remaining devices' % device.serial_or_address)
 
         logger.debug('Dumping state of adb/usb devices.')
