@@ -34,7 +34,7 @@ class Device:
         self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
 
     def check_available(self, timeout=30):
-        return subprocess.call('timeout', str(timeout), 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK') == 0
+        return subprocess.call(['timeout', str(timeout), 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK']) == 0
 
     def try_reconnect(self):
         if not self.connection_is_tcpip:
