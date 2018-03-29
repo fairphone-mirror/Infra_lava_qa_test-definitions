@@ -33,7 +33,7 @@ class Device:
         self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
         self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
 
-    def check_available(timeout=30):
+    def check_available(self, timeout=30):
         return subprocess.call('timeout', timeout, 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK') == 0
 
     def try_reconnect(self):
