@@ -34,14 +34,17 @@ initialize_adb() {
     adb_debug_info
     adb start-server
     total_num_devices="$(adb devices | grep -ve '^$' -ve '^*' | tail -n +2 | wc -l)"
-    # Wait for a specific device if the serial number is set, otherwise wait only if there is only
-    # one or no device currently connected. adb will fail if multiple devices are visible and -s is
-    # not specified.
-    # Handling wait for multiple devices that could be in various states is not implemented here.
+    per_device_timeout=600
+    # Wait until previously requested devices are available, if any, otherwise wait for at least one
+    # connected device.
     if [ -n "${ANDROID_SERIAL}" ]; then
-        timeout 600 adb wait-for-device -s "${ANDROID_SERIAL}" || error_fatal "Device ${ANDROID_SERIAL} NOT found!"
+        timeout "${per_device_timeout}" adb -s "${ANDROID_SERIAL}" wait-for-device || error_fatal "Device ${ANDROID_SERIAL} NOT found!"
+    elif [ -n "${ANDROID_SERIALS}" ]; then
+        IFS=$','; for device in ${ANDROID_SERIALS}; do
+            timeout "${per_device_timeout}" adb -s "${device}" wait-for-device || error_fatal "Device ${device} NOT found!"
+        done; unset IFS
     elif [ "${total_num_devices}" -le 1 ]; then
-        timeout 600 adb wait-for-device || error_fatal "No device found!"
+        timeout "${per_device_timeout}" adb wait-for-device || error_fatal "No device found!"
     fi
     adb devices
 
@@ -52,15 +55,14 @@ initialize_adb() {
         error_fatal "No devices found!"
     fi
 
-    if [ "${num_devices}" -eq 1 ]; then
+    # One specific device requested or only one device available (LAVA default case).
+    if [ -n "${ANDROID_SERIAL}" -o "${num_devices}" -eq 1 ]; then
         if [ -z "${ANDROID_SERIAL}" ]; then
-            ANDROID_SERIAL="$(adb get-serialno)"
-        elif [ "${ANDROID_SERIAL}" != "$(adb get-serialno)"]; then
-            error_fatal "Device ${ANDROID_SERIAL} unexpectedly unavailable."
+            ANDROID_SERIAL="${all_devices}"
         fi
         export ANDROID_SERIAL
         ANDROID_SERIALS="${ANDROID_SERIAL}"
-    else
+    else # for multiple devices, make sure ANDROID_SERIAL variable is not used.
         unset ANDROID_SERIAL
         ANDROID_SERIALS="$all_devices"
     fi
@@ -69,7 +71,7 @@ initialize_adb() {
     info_msg "Default adb devices: ${ANDROID_SERIALS}"
 
     IFS=$','; for device in ${ANDROID_SERIALS}; do
-        if adb -s "${device}" shell echo "Testing adb connectivity"; then
+        if timeout "${per_device_timeout}" adb -s "${device}" shell echo "Testing adb connectivity"; then
             info_msg "Connected to device ${device} successfully"
         else
             error_msg "Unable to connect to device ${device}"
