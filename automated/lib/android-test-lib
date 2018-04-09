@@ -38,13 +38,18 @@ initialize_adb() {
     # Wait until previously requested devices are available, if any, otherwise wait for at least one
     # connected device.
     if [ -n "${ANDROID_SERIAL}" ]; then
+        info_msg "Using preselected device ${ANDROID_SERIAL}."
         timeout "${per_device_timeout}" adb -s "${ANDROID_SERIAL}" wait-for-device || error_fatal "Device ${ANDROID_SERIAL} NOT found!"
     elif [ -n "${ANDROID_SERIALS}" ]; then
+        info_msg "Using preselected devices ${ANDROID_SERIALS}."
         IFS=$','; for device in ${ANDROID_SERIALS}; do
             timeout "${per_device_timeout}" adb -s "${device}" wait-for-device || error_fatal "Device ${device} NOT found!"
         done; unset IFS
-    elif [ "${total_num_devices}" -le 1 ]; then
-        timeout "${per_device_timeout}" adb wait-for-device || error_fatal "No device found!"
+    else
+        info_msg "Using any available devices."
+        if [ "${total_num_devices}" -le 1 ]; then
+            timeout "${per_device_timeout}" adb wait-for-device || error_fatal "No device found!"
+        fi
     fi
     adb devices
 
