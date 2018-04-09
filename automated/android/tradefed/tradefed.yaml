@@ -58,4 +58,4 @@ run:
         - ../../utils/send-to-lava.sh ./output/result.txt
         - userdel testuser -f -r || true
         # When adb device lost, end test job to mark it as 'incomplete'.
-        - IFS=$','; for serial in $ANDROID_SERIALS; do if ! adb -s "${serial}" shell echo ok; then error_fatal "adb device ${serial} lost!"; fi done; unset IFS
+        - IFS=$','; for serial in $ANDROID_SERIALS; do if ! adb -s "${serial}" shell echo ok; then error_msg "adb device ${serial} lost!"; fi done; unset IFS
