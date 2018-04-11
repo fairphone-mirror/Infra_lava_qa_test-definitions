@@ -104,6 +104,9 @@ share_local_device_over_adb_tcpip() {
         sleep 1
     done
 
+    # Make sure the device is not reserved to the local adb server.
+    adb disconnect "${dutAddress}" 1>/dev/null 2>/dev/null || true
+
     if [ "${success}" = false ]; then
         error_fatal "Could not prepare the device for adb tcpip connections."
     fi
@@ -155,7 +158,10 @@ connect_to_remote_adb_tcpip_devices() {
 
     for workerToDevice in ${workerDeviceMapping}; do
         device="$(echo ${workerToDevice} | cut -d';' -f 2)"
-        timeout "${adb_connect_timeout}" adb -s "${device}" wait-for-device
+        retVal=0
+        if ! timeout "${adb_connect_timeout}" adb -s "${device}" wait-for-device; then
+            error_fatal "adb wait-for-device for ${device} timed out after ${adb_connect_timeout} seconds."
+        fi
     done
 
     connectedDevices="$(adb devices | grep -ve '^\*' -ve '^$' | tail -n +2 | \
