@@ -25,4 +25,4 @@ run:
     steps:
         - . ./automated/lib/sh-test-lib
         - . ./automated/lib/android-multinode-test-lib
-        - share_local_device_with_master "${ADB_TCPIP_RETRIES}" "${TIMEOUT}" "${ADBPORT}"
+        - share_local_device_over_adb_tcpip "${ADB_TCPIP_RETRIES}" "${TIMEOUT}" "${ADBPORT}"

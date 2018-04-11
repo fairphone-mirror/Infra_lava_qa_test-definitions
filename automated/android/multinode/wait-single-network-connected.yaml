@@ -24,7 +24,7 @@ run:
         - . ./automated/lib/android-multinode-test-lib
         - retVal=0; wait_single_network_connected "${TIMEOUT}" || retVal=$?
         - |
-            if [ "${retVal}" -ne 0 -a "${RAISE_ON_FAILURE}" = "true" ]
+            if [ "${retVal}" -ne 0 -a "${RAISE_ON_FAILURE}" = "true" ]; then
                 lava-test-raise "Device did not receive an IP address during the timeout (${TIMEOUT})."
             fi
 
