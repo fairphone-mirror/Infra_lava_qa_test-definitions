@@ -1,0 +1,23 @@
+metadata:
+    name: connect-to-remote-adb-tcpip-devices
+    format: "Lava-Test-Shell Test Definition 1.0"
+    description: "adb MultiNode setup: connect to remote device made accessible via adb tcpip."
+    maintainer:
+        - karsten@fairphone.com
+    os:
+        - debian
+        - ubuntu
+    devices:
+        - lxc
+    scope:
+        - functional
+
+params:
+    ADB_CONNECT_TIMEOUT: "60"
+    WORKER_DEVICE_MAPPING_FILE: ""
+
+run:
+    steps:
+        - . ./automated/lib/sh-test-lib
+        - . ./automated/lib/android-multinode-test-lib
+        - connect_to_remote_adb_tcpip_devices "${ADB_CONNECT_TIMEOUT}" "${WORKER_DEVICE_MAPPING_FILE}"

@@ -1,0 +1,28 @@
+metadata:
+    name: share-local-device-over-adb-tcpip
+    format: "Lava-Test-Shell Test Definition 1.0"
+    description: "adb MultiNode setup: make local device remotely accessible via adb tcpip.
+        Handles the device over to a role that responds to the following synchronization steps:
+        - lava-sync startHandover
+        - lava-send dutAddress dutAddress=${dutAddress}
+        - lava-sync finishHandover"
+    maintainer:
+        - karsten@fairphone.com
+    os:
+        - debian
+        - ubuntu
+    devices:
+        - lxc
+    scope:
+        - functional
+
+params:
+    ADBPORT: "55557"
+    ADB_TCPIP_RETRIES: "5"
+    TIMEOUT: "60"
+
+run:
+    steps:
+        - . ./automated/lib/sh-test-lib
+        - . ./automated/lib/android-multinode-test-lib
+        - share_local_device_with_master "${ADB_TCPIP_RETRIES}" "${TIMEOUT}" "${ADBPORT}"
