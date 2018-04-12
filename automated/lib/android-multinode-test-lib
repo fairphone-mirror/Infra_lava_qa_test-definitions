@@ -63,7 +63,11 @@ wait_single_network_connected() {
     fi
 }
 
-share_local_device_over_adb_tcpip() {
+# Configure adb to accept connections via tcpip and make sure that the device as actually
+# accessible. This includes assumes that the device has a network address. Guards around `adb tcpip`
+# and test connections setups using `adb connect` guarantee so some degree that the device will be
+# reachable after this call.
+open_adb_tcpip_on_local_device() {
     [ "$#" -lt 2 -o "$#" -gt 3 ] && \
         error_msg "Usage: share_local_device_over_adb_tcpip adb_tcpip_retries timeout_in_seconds [adb_port]"
     adb_tcpip_retries="$1"
@@ -110,11 +114,31 @@ share_local_device_over_adb_tcpip() {
     if [ "${success}" = false ]; then
         error_fatal "Could not prepare the device for adb tcpip connections."
     fi
+}
+
+# Make this device accessible via adb tcpip and send its address via handshake to a waiting role.
+# NOTE: This function must only be called once per role per test submission, as LAVA does currently
+# not allow to use the same MultiNode message ID multiple times.
+# One job instance must call connect_to_remote_adb_tcpip_devices to receive the send addresses and
+# complete the handshake.
+# See open_adb_tcpip_on_local_device and connect_to_remote_adb_tcpip_devices
+share_local_device_over_adb_tcpip() {
+    [ "$#" -lt 2 -o "$#" -gt 3 ] && \
+        error_msg "Usage: share_local_device_over_adb_tcpip adb_tcpip_retries timeout_in_seconds [adb_port]"
+    adb_tcpip_retries="$1"
+    timeout_in_seconds="$2"
+    adb_port="$3"
+
+    open_adb_tcpip_on_local_device "${adb_tcpip_retries}" "${timeout_in_seconds}" "${adb_port}"
+
     lava-sync startHandover
     lava-send dutAddress dutAddress="${dutAddress}"
     lava-sync finishHandover
 }
 
+# Counterpart to share_local_device_over_adb_tcpip
+# Wait for other job instances to send their device address, guarded by a handshake for
+# synchronization.
 connect_to_remote_adb_tcpip_devices() {
     [ "$#" -lt 1 -o "$#" -gt 2 ] && \
         error_msg "Usage: connect_to_remote_adb_tcpip_devices adb_connect_timeout [worker_device_mapping_file]"
