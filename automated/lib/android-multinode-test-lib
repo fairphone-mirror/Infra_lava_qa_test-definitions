@@ -47,7 +47,7 @@ wait_single_network_connected() {
     timeout_in_seconds="$1"
 
     has_ip_address=false
-    end=$(( $(date +%s) + timeout ))
+    end=$(( $(date +%s) + timeout_in_seconds ))
     while [ "$(date +%s)" -lt "$end" ]; do
         if [ "$(get_ip_address "${timeout_in_seconds}")" ]; then
             has_ip_address=true
