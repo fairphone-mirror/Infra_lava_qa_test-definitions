@@ -1,0 +1,19 @@
+metadata:
+    name: wait-for-release-and-reset
+    format: "Lava-Test-Shell Test Definition 1.0"
+    description: "Wait until the device is (releaseDUT signal) and reset it to adb over USB."
+    maintainer:
+        - karsten@fairphone.com
+    os:
+        - debian
+        - ubuntu
+    devices:
+        - lxc
+    scope:
+        - functional
+
+run:
+    steps:
+      - lava-sync releaseDUT
+      - adb kill-server || true
+      - adb usb

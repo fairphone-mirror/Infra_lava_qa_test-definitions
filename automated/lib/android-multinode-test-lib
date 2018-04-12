@@ -123,6 +123,10 @@ connect_to_remote_adb_tcpip_devices() {
     worker_device_mapping_file="$2"
 
     lava-sync startHandover
+    # For lava-wait-all, all involved nodes must invoke lava-send with the same message id,
+    # otherwise lava-wait-all would lead do a dead lock.
+    # However, only the nodes that make their device accessible (workers) add the value
+    # dutAddress="address:port".
     lava-send dutAddress
     lava-wait-all dutAddress
 
