@@ -21,7 +21,7 @@ AP_SSID=""
 AP_KEY=""
 
 usage() {
-    echo "Usage: $0 [-o timeout] [-n <serialno|host[:port]>[,<serialno|host[:port]>,...] ] [-c cts_url] [-t test_params] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
+    echo "Usage: $0 [-o timeout] [-n <serialno|host[:port]>[,<serialno|host[:port]>,...] ] [ -m workerDeviceMappingFile]  [-c cts_url] [-t test_params] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
     exit 1
 }
 
@@ -29,6 +29,7 @@ while getopts ':o:n:c:t:p:r:f:a:k:' opt; do
     case "${opt}" in
         o) TIMEOUT="${OPTARG}" ;;
         n) export ANDROID_SERIALS="${OPTARG}" ;;
+        m) WORKER_DEVICE_MAPPING_FILE="${OPTARG}" ;;
         c) TEST_URL="${OPTARG}" ;;
         t) TEST_PARAMS="${OPTARG}" ;;
         p) TEST_PATH="${OPTARG}" ;;
@@ -86,4 +87,4 @@ adb_join_wifi "${AP_SSID}" "${AP_KEY}"
 # Run tradefed test.
 info_msg "About to run tradefed shell on device ${ANDROID_SERIAL}"
 
-./tradefed-runner.py -t "${TEST_PARAMS}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -s "${ANDROID_SERIALS}"
+./tradefed-runner.py -t "${TEST_PARAMS}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -s "${ANDROID_SERIALS}" -m "${WORKER_DEVICE_MAPPING_FILE}"
