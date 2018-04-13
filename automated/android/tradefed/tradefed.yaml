@@ -35,6 +35,7 @@ params:
     FAILURES_PRINTED: "0"
     WORKER_DEVICE_MAPPING_FILE: ""
     SKIP_INSTALL_ADB: "false"
+    SKIP_ADB_ROOT: "false"
 
 run:
     steps:

@@ -28,4 +28,6 @@ if [ "${SKIP_INSTALL_ADB}" != true ]; then
     install_latest_adb
 fi
 initialize_adb
-adb_root
+if [ "${SKIP_ADB_ROOT}" != true ]; then
+    adb_root
+fi
