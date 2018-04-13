@@ -39,6 +39,7 @@ params:
 
 run:
     steps:
+        - adb root
         - cd ./automated/android/tradefed
         # Run setup.sh in the original shell to reserve env variables.
         - . ./setup.sh
