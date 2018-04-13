@@ -24,6 +24,8 @@ case "${dist}" in
         ;;
 esac
 
-install_latest_adb
+if [ "${SKIP_INSTALL_ADB}" != true ]; then
+    install_latest_adb
+fi
 initialize_adb
 adb_root

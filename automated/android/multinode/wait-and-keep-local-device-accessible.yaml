@@ -1,0 +1,61 @@
+metadata:
+    name: wait-and-keep-local-device-accessible
+    format: "Lava-Test-Shell Test Definition 1.0"
+    description: "Wait for ping-pong messages and ensure the locally attached device remains
+        accessible via adb tcpip, until device release is requested."
+    maintainer:
+        - karsten@fairphone.com
+    os:
+        - debian
+        - ubuntu
+    devices:
+        - lxc
+    scope:
+        - functional
+
+params:
+    ADBPORT: "55557"
+    BOOT_TIMEOUT: "900"
+    NETWORK_TIMEOUT: "300"
+    ADB_TCPIP_RETRIES: "5"
+    ADB_CONNECT_TEST_TIMEOUT: "60"
+
+run:
+    steps:
+        - . ./automated/lib/sh-test-lib
+        - . ./automated/lib/android-multinode-test-lib
+        - lava-test-set start keepAlive
+        - |
+        reconnectDevice() {
+          wait_single_boot_completed "${BOOT_TIMEOUT}"
+          wait_single_network_connected "${NETWORK_TIMEOUT}"
+          ipAddress="$(get_ip_address "${NETWORK_TIMEOUT}")"
+          dutAddress="${ipAddress}:${ADBPORT}"
+          open_adb_tcpip_on_local_device "${ADB_TCPIP_RETRIES}" "${ADB_CONNECT_TEST_TIMEOUT}" "${ADBPORT}"
+        }
+        - iteration=1
+        - |
+        while true; do
+          lava-wait master-sync-$(lava-self)-${iteration}
+          command="$(cat /tmp/lava_multi_node_cache.txt | grep "command" | sed 's/.*command=//' | grep -ve '^$')"
+          result="pass"
+          case "${command}" in
+            continue)
+              ;;
+            release)
+              break
+              ;;
+            reconnect)
+              echo "Reconnect requested by master."
+              adb kill-server || true
+              adb devices || true
+              reconnectDevice
+              ;;
+            *)
+              lava-test-raise "Script error. Unexpected message from master to worker, command=${command}"
+          esac
+          lava-send worker-sync-$(lava-self)-${iteration} result=$result
+          iteration="$(expr ${iteration} + 1)"
+        done
+        - echo "master released the device."
+        - lava-test-set stop
