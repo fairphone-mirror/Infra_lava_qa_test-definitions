@@ -28,7 +28,6 @@ run:
         - |
             reconnectDevice() {
               wait_single_boot_completed "${BOOT_TIMEOUT}"
-              adb root
               wait_single_network_connected "${NETWORK_TIMEOUT}"
               ipAddress="$(get_ip_address "${NETWORK_TIMEOUT}")"
               dutAddress="${ipAddress}:${ADBPORT}"
