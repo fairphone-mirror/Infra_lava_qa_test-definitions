@@ -271,8 +271,8 @@ disable_suspend() {
 
     IFS=$','; for device in ${ANDROID_SERIALS}; do
         echo "Now disable the suspend feature on ${device}..."
-        adb -s "${device}" shell input keyevent 82  ##unlock the home screen
-        adb -s "${device}" shell "echo lock_me > /sys/power/wake_lock"
+        adb -s "${device}" shell input keyevent KEYCODE_MENU  ##unlock the home screen
+        adb -s "${device}" shell svc power stayon true
         echo "The suspend feature is disabled."
     done; unset IFS
 }
