@@ -24,6 +24,9 @@ params:
     # set to the name of the top directory in TEST_URL archive
     # This should be 'android-cts' for CTS and android-vts for VTS
     TEST_PATH: "android-cts"
+    # Test suite that will be executed. CTS or VTS. This parameter is currently only used to select
+    # required dependencies.
+    SUITE: ""
     # Specify result format: aggregated or atomic
     RESULTS_FORMAT: "aggregated"
     # Specify url and token for file uploading.
@@ -41,7 +44,7 @@ run:
     steps:
         - cd ./automated/android/tradefed
         # Run setup.sh in the original shell to reserve env variables.
-        - . ./setup.sh
+        - . ./setup.sh -s "${SUITE}"
         - echo "after ./setup.sh"
         # delete the test user to clean environment
         - userdel testuser -r -f || true
