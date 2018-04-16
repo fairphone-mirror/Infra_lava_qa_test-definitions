@@ -27,12 +27,12 @@ ATOMIC = 'atomic'
 
 class Device:
     ip_port_rx = re.compile("^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$")
-    def __init__(self, serial_or_address, workerJobId=None):
+    def __init__(self, serial_or_address, worker_job_id=None):
         self.serial_or_address = serial_or_address
         self.connection_is_tcpip = bool(Device.ip_port_rx.match(serial_or_address))
         self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
         self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
-        self.workerJobId = workerJobId
+        self.worker_job_id = worker_job_id
 
     def check_available(self, timeout=30):
         return subprocess.call(['timeout', str(timeout), 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK']) == 0
@@ -252,7 +252,7 @@ logger.info('Configured devices:')
 for device in devices:
     if device.worker_job_id is None:
         logger.info("%s (locally connected via USB)" % device.serial_or_address)
-    else
+    else:
         logger.info("%s (remote worker job id: %s" % (device.serial_or_address, device.worker_job_id))
 
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
