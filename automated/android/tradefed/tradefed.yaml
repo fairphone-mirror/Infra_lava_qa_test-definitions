@@ -45,7 +45,7 @@ run:
         - cd ./automated/android/tradefed
         # Run setup.sh in the original shell to reserve env variables.
         - |
-            echo "Selected suite: "${TEST_SUITE}"
+            echo "Selected suite: ${TEST_SUITE}"
         - . ./setup.sh -s "${TEST_SUITE}"
         - echo "after ./setup.sh"
         # delete the test user to clean environment
