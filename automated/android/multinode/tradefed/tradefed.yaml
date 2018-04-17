@@ -49,14 +49,16 @@ run:
             if [ -z "${DEVICE_WORKER_MAPPING}" -o ! -f "${DEVICE_WORKER_MAPPING}" ]; then
                 lava-test-raise "Parameter DEVICE_WORKER_MAPPING must be defined and point to an existing file."
             fi
-        - lava-install-packages --no-install-recommends aapt python-pexpect usbutils wget zip
-        - cd ./automated/android/tradefed
+        - lava-install-packages --no-install-recommends aapt default-jre-headless python3-pexpect usbutils wget zip
         # delete the test user to clean environment
         - userdel testuser -r -f || true
         # create test use to run the cts/vts tests
         - useradd -m testuser && echo "testuser created successfully"
+        - cd ./automated/android/multinode/tradefed
         - chown testuser:testuser .
-        - sudo -u testuser ./tradefed.sh  -o "${TIMEOUT}" -c "${TEST_URL}" -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" -p "${TEST_PATH}" -r "${RESULTS_FORMAT}" -m "${DEVICE_WORKER_MAPPING}" -f "${FAILURES_PRINTED}" -a "${AP_SSID}" -k "${AP_KEY}"
+        # Run the actual TradeFed script. PATH is passed through to make lava MultiNode commands
+        # available in the CTS execution scripts.
+        - sudo -u testuser env "PATH=${PATH}" ./tradefed.sh -o "${TIMEOUT}" -c "${TEST_URL}" -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" -p "${TEST_PATH}" -r "${RESULTS_FORMAT}" -m "${DEVICE_WORKER_MAPPING}" -f "${FAILURES_PRINTED}" -a "${AP_SSID}" -k "${AP_KEY}"
         # Upload test log and result files to artifactorial.
         - cp -r ./${TEST_PATH}/results ./output/ || true
         - cp -r ./${TEST_PATH}/logs ./output/ || true

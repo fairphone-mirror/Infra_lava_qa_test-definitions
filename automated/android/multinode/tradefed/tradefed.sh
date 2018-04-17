@@ -1,14 +1,17 @@
 #!/bin/sh -ex
 
 # shellcheck disable=SC1091
-. ../../lib/sh-test-lib
+. ../../../lib/sh-test-lib
 # shellcheck disable=SC1091
-. ../../lib/android-test-lib
+. ../../../lib/android-test-lib
 
 export PATH=$PWD/platform-tools:$PATH
 TIMEOUT="300"
+DEVICE_WORKER_MAPPING_FILE=""
 TEST_URL="http://testdata.validation.linaro.org/cts/android-cts-7.1_r1.zip"
-TEST_PARAMS="run cts -m CtsBionicTestCases --abi arm64-v8a --disable-reboot --skip-preconditions --skip-device-info"
+TEST_PARAMS="run cts -m CtsBionicTestCases --disable-reboot --skip-preconditions --skip-device-info"
+TEST_RETRY_PARAMS="run cts --disable-reboot --skip-preconditions --skip-device-info"
+MAX_RETRIES="10"
 TEST_PATH="android-cts"
 RESULT_FORMAT="aggregated"
 RESULT_FILE="$(pwd)/output/result.txt"
@@ -45,6 +48,16 @@ done
 if [ -e "/home/testuser" ]; then
     export HOME=/home/testuser
 fi
+
+ANDROID_SERIALS=""
+if [ -n "${DEVICE_WORKER_MAPPING_FILE}" ]; then
+    deviceWorkerMapping="$(cat "${DEVICE_WORKER_MAPPING_FILE}" | grep -v '^$')"
+    for deviceToWorker in ${deviceWorkerMapping}; do
+        ANDROID_SERIALS="${ANDROID_SERIALS}$(echo "${deviceToWorker}" | cut -d';' -f1),"
+    done
+fi
+ANDROID_SERIALS="${ANDROID_SERIALS%,}"
+
 
 wait_boot_completed "${TIMEOUT}"
 disable_suspend
@@ -86,8 +99,10 @@ fi
 adb_join_wifi "${AP_SSID}" "${AP_KEY}"
 
 # Run tradefed test.
-info_msg "About to run tradefed shell on device ${ANDROID_SERIAL}"
+info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
 
 ./tradefed-runner.py -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" \
     -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" \
     -m "${DEVICE_WORKER_MAPPING_FILE}"
+
+disable_suspend false

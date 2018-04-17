@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 import datetime
 import os
@@ -13,7 +13,7 @@ import argparse
 import logging
 import time
 
-sys.path.insert(0, '../../lib/')
+sys.path.insert(0, '../../../lib/')
 import py_test_lib  # nopep8
 
 
@@ -32,16 +32,19 @@ class Device:
         self.worker_job_id = worker_job_id
 
     def check_available(self, timeout=30):
-        return subprocess.call(['timeout', str(timeout), 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK']) == 0
+        return bool(subprocess.run([
+            'timeout', str(timeout),
+            'adb', '-s', self.serial_or_address, 'shell',
+            'echo', '%s:' % self.serial_or_address, 'OK']))
 
     def try_reconnect(self, reconnectTimeout=60):
         if self.worker_job_id is None:
             return False
         # adb may not yet have realized that the connection is broken
-        subprocess.call(['adb', 'disconnect', self.serial_or_address])
+        subprocess.run(['adb', 'disconnect', self.serial_or_address])
 
-        if subprocess.call(['timeout', str(reconnectTimeout), 'adb', 'connect',
-            self.serial_or_address]) != 0:
+        if not subprocess.run(['timeout', str(reconnectTimeout), 'adb', 'connect',
+            self.serial_or_address]):
             return False
         if not self.check_available():
             return False
@@ -54,6 +57,25 @@ class Device:
     def disconnect(self):
         self.tradefed_logcat.kill()
         self.tradefed_logcat_out.close()
+
+    # This function implements the counterpart of wait-and-keep-local-device-accessible.yaml
+    # Note that each single value of iteration, starting with 1, must be used, until eventually
+    # releasing the device.
+    def worker_handshake(self, command, iteration):
+        if self.worker_job_id is None: # nothing to do for local devices
+            return True
+
+        # All commands accept release are followed by a lava-send from the worker side.
+        wait_for_acc = (command != 'release')
+
+        subprocess.run(['lava-send',
+                'master-sync-%s-%s' % (self.worker_job_id, str(iteration)),
+                'command=%s' % command])
+        if wait_for_acc:
+            subprocess.run(['lava-wait',
+                    "worker-sync-%s-%s" % (self.worker_job_id, str(iteration))])
+            # TODO could check result variable from MultiNode cache
+        return True
 
 def result_parser(xml_file, result_format):
     etree_file = open(xml_file, 'rb')
@@ -164,14 +186,35 @@ def result_parser(xml_file, result_format):
                         RESULT_FILE, "%s %s" % (atomic_test_name,
                                                 atomic_test_result))
 
+class RetryCheck:
+    def __init__(self, total_max_retries, retries_if_unchanged):
+        self.total_max_retries = total_max_retries
+        self.retries_if_unchanged = retries_if_unchanged
+        self.current_retry = 0
+        self.current_unchanged = 0
+        self.last_value = None
+
+    def post_result(self, value):
+        self.current_retry += 1
+        if value == self.last_value:
+            self.current_retry += 1
+        else:
+            self.current_retry = 1
+
+    def should_continue(self):
+        return (self.current_retry < self.total_max_retries
+            and self.current_unchanged < self.retries_if_unchanged)
+
 
 parser = argparse.ArgumentParser()
 parser.add_argument('-t', dest='TEST_PARAMS', required=True,
                     help="tradefed shell test parameters")
 parser.add_argument('-u', dest='TEST_RETRY_PARAMS', required=False,
                     help="tradefed shell test parameters for tradefed session retry")
-parser.add_argument('-i', dest='MAX_RETRIES', required=False,
+parser.add_argument('-i', dest='MAX_RETRIES', required=False, default=10,
                     help="Maximum number of tradefed retry runs")
+parser.add_argument('-j', dest='RETRIES_IF_UNCHANGED', required=False, default=3,
+                    help="Number of retries if the failure count does not change.")
 parser.add_argument('-p', dest='TEST_PATH', required=True,
                     help="path to tradefed package top directory")
 parser.add_argument('-r', dest='RESULTS_FORMAT', required=False,
@@ -202,7 +245,7 @@ os.makedirs(OUTPUT)
 # Setup logger.
 # There might be an issue in lava/local dispatcher, most likely problem of
 # pexpect. It prints the messages from print() last, not by sequence.
-# Use logging and subprocess.call() to work around this.
+# Use logging and subprocess.run() to work around this.
 logger = logging.getLogger('Tradefed')
 logger.setLevel(logging.DEBUG)
 ch = logging.StreamHandler()
@@ -211,15 +254,13 @@ formatter = logging.Formatter('%(asctime)s - %(name)s: %(levelname)s: %(message)
 ch.setFormatter(formatter)
 logger.addHandler(ch)
 
-tradefed_stdout = open(TRADEFED_STDOUT, 'w')
-
 devices = []
 try:
     with open(args.DEVICE_WORKER_MAPPING_FILE) as mappingFile:
-        for line in mappingFile:
-            deviceToWorker = line.strip().split(sep=";")
+        for line in filter(None, (line.rstrip() for line in mappingFile)):
+            deviceToWorker = line.split(sep=";")
             device_address = deviceToWorker[0]
-            worker_job_id = None if len(deviceToWorker==1) else deviceToWorker[1]
+            worker_job_id = None if (len(deviceToWorker)==1 or not deviceToWorker[1]) else deviceToWorker[1]
             devices.append(Device(device_address, worker_job_id))
 except OSError as e:
     logger.error("Mapping file cannot be opened: %s" % args.DEVICE_WORKER_MAPPING_FILE)
@@ -230,7 +271,8 @@ for device in devices:
     if device.worker_job_id is None:
         logger.info("%s (locally connected via USB)" % device.serial_or_address)
     else:
-        logger.info("%s (remote worker job id: %s" % (device.serial_or_address, device.worker_job_id))
+        logger.info("%s (remote worker job id: %s)" % (device.serial_or_address, device.worker_job_id))
+
 
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
 
@@ -239,33 +281,27 @@ logger.info('Starting tradefed shell test...')
 
 command = None
 prompt = None
+results_heading_re = None
+results_line_re = None
 if args.TEST_PATH == "android-cts":
     command = "android-cts/tools/cts-tradefed"
     prompt = "cts-tf >"
-if args.TEST_PATH == "android-vts":
-    os.environ["VTS_ROOT"] = os.getcwd()
-    command = "android-vts/tools/vts-tradefed"
-    prompt = "vts-tf >"
+    results_heading_re = re.compile(r'Session\s+Pass\s+Fail\s+Modules\s+Complete\s+Result Directory\s+Test Plan\s+Device serial\(s\)\s+Build ID\s+Product')
+    results_line_re_without_session = r'\s+(\d+\s+){3,3}(of)\s+\d+\s+'
 
 if command is None:
     logger.error("Not supported path: %s" % args.TEST_PATH)
     sys.exit(1)
 
-vts_monitor_enabled = False
-if command == 'android-vts/tools/vts-tradefed' and \
-        os.path.exists('android-vts/testcases/vts/script/monitor-runner-output.py'):
-    vts_monitor_enabled = True
-    vts_run_details = open('{}/vts_run_details.txt'.format(OUTPUT), 'w')
-    monitor_cmd = 'android-vts/testcases/vts/script/monitor-runner-output.py -m'
-    monitor_vts_output = subprocess.Popen(shlex.split(monitor_cmd), stderr=subprocess.STDOUT, stdout=vts_run_details)
-
-child = pexpect.spawn(command, logfile=tradefed_stdout)
+child = pexpect.spawnu(command, logfile=tradefed_stdout)
 try:
     child.expect(prompt, timeout=60)
     child.sendline(args.TEST_PARAMS)
 except pexpect.TIMEOUT:
     result = 'lunch-tf-shell fail'
     py_test_lib.add_result(RESULT_FILE, result)
+
+retry_check = RetryCheck(args.MAX_RETRIES, args.RETRIES_IF_UNCHANGED)
 
 # Loop while TradeFed is running.
 # This loop will rerun TradeFed if requested, until the number of failures stabilizes or a maximum
@@ -275,11 +311,14 @@ except pexpect.TIMEOUT:
 # The worker host side of the LAVA MultiNode messages is implemented in
 # wait-and-keep-local-device-accessible.yaml
 fail_to_complete = False
+# Assuming TradeFed is started from a clean environment, the first run will have the id 0
+# Each retry gets a new session id.
+tradefed_session_id = 0
 iteration = 0
 while child.isalive():
     iteration += 1  # see worker side: both roles have to start with the same iteration count (1)
-    subprocess.call('echo')
-    subprocess.call(['echo', '--- line break ---'])
+    subprocess.run('echo')
+    subprocess.run(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
     have_living_devices = False
     for device in devices:
@@ -287,23 +326,14 @@ while child.isalive():
             logger.info('adb device %s is alive' % device.serial_or_address)
             have_living_devices = True
             # Tell the hosting worker that everything is fine
-            subprocess.call(['lava-send',
-                "master-sync-%s-%s command=continue" % (device.worker_job_id, iteration)])
-            subprocess.call(['lava-wait',
-                "worker-sync-%s-%s" % (device.worker_job_id, iteration)])
+            device.worker_handshake('continue', iteration)
             continue
 
         logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
+
         # Tell the hosting worker that something is broken
-        subprocess.call(['lava-send',
-            "master-sync-%s-%s command=reconnect" % (device.worker_job_id, iteration)])
-        # Wait until this is done, it may take a while.
-        # The hosting worker should make sure that the device is completely booted and available
-        # via adb tcpip, if possible. (The worker has usb access and this more control over the device.)
-        subprocess.call(['lava-wait',
-            "worker-sync-%s-%s" % (device.worker_job_id, iteration)])
-        # Now we could read the "result" value from the MultiNode cache, but well, if we can
-        # reconnect we know that it works.
+        # This call will only return once the device is up and running again, if possible.
+        device.worker_handshake('reconnect', iteration)
 
         if device.try_reconnect():
             logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
@@ -312,9 +342,9 @@ while child.isalive():
 
         logger.debug('Dumping state of adb/usb devices.')
         child.sendline('d l')
-        subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
+        subprocess.run(['sh', '-c', '. ../../../lib/sh-test-lib && . ../../../lib/android-test-lib && adb_debug_info'])
         logger.debug('"adb devices" output')
-        subprocess.call(['adb', 'devices'])
+        subprocess.run(['adb', 'devices'])
 
     if not have_living_devices:
         logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
@@ -329,28 +359,74 @@ while child.isalive():
                       'ConsoleReporter:.*Test run failed to complete.',
                       pexpect.TIMEOUT],
                      timeout=60)
-    # Once all tests finshed, exit from tf shell to throw EOF, which sets child.isalive() to false.
-    if m == 0:
-        try:
-            child.expect(prompt, timeout=60)
-            logger.debug('Sending "exit" command to TF shell...')
-            child.sendline('exit')
-            child.expect(pexpect.EOF, timeout=60)
-            logger.debug('Child process ended properly.')
-        except pexpect.TIMEOUT as e:
-            print(e)
-            logger.debug('Unsuccessful clean exit, force killing child process...')
-            child.terminate(force=True)
-            break
-    # Mark test run as fail when a module or the whole run failed to complete.
-    elif m == 1:
-        fail_to_complete = True
-    # CTS not finished yet, continue to wait.
-    elif m == 2:
+
+    # TradeFed run not finished yet, continue to wait.
+    if m == 2:
         # Flush pexpect input buffer.
         child.expect(['.+', pexpect.TIMEOUT, pexpect.EOF], timeout=1)
         logger.info('Printing tradefed recent output...')
-        subprocess.call(['tail', TRADEFED_STDOUT])
+        subprocess.run(['tail', TRADEFED_STDOUT])
+        continue
+
+    # Mark test run as fail when a module or the whole run failed to complete.
+    # TODO check in which cases this occurs and consider restarting/rerunning.
+    if m == 1:
+        fail_to_complete = True
+        logger.error('TradeFed reported failure to complete. Aborting...')
+        break
+
+    assert m == 0
+
+    # All tests finished. Check if rerunning is necessary/sensible.
+    # Once all tests and reruns finished, exit from TradeFed shell to throw EOF,
+    # which sets child.isalive() to false.
+    try:
+        child.expect(prompt, timeout=60)
+        logger.debug('Checking TradeFed session result...')
+        child.sendline('list results')
+        child.expect(results_heading_re, timeout=60)
+        results_line_re = re.compile('(%s)%s' %
+            (str(tradefed_session_id), # Expect the current session ID in the output
+                results_line_re_without_session))
+        result_lines=child.read()
+        result_line_match = results_line_re.search(str(result_lines))
+        if result_line_match is None:
+            logger.error('Unexpected TradeFed output. Could not find expected results line for the \
+                current TradeFed session (%s)' % str(tradefed_session_id))
+            sys.exit(1)
+        session_pass_fail_modules = re.split(r'\s+', result_line_match.group())
+        failures_count = session_pass_fail_modules[2]
+        retry_check.post_result(failures_count)
+    except pexpect.TIMEOUT as e:
+        print(e)
+        logger.debug('Fetching results summary was unsuccessful. Force killing the child process...')
+        child.terminate(force=True)
+        break
+
+    if retry_check.should_continue() and args.TEST_RETRY_PARAMS is not None:
+        logger.debug('Retrying with results of session %s' % tradefed_session_id)
+        try:
+            child.expect(prompt, timeout=60)
+            child.sendline('%s --retry %s' % (args.TEST_RETRY_PARAMS, str(tradefed_session_id)))
+            tradefed_session_id += 1
+        except pexpect.TIMEOUT:
+            print(e)
+            logger.debug('Retry start was unsuccessful. Force killing the child process...')
+            child.terminate(force=True)
+            break
+        continue
+
+    try:
+        child.expect(prompt, timeout=60)
+        logger.debug('Sending "exit" command to TF shell...')
+        child.sendline('exit')
+        child.expect(pexpect.EOF, timeout=60)
+        logger.debug('Child process ended properly.')
+    except pexpect.TIMEOUT as e:
+        print(e)
+        logger.debug('Unsuccessful clean exit, force killing child process...')
+        child.terminate(force=True)
+        break
 
 iteration += 1
 
@@ -361,13 +437,10 @@ else:
 
 logger.info('Tradefed test finished')
 for device in devices:
-    subprocess.call(['lava-send', "master-sync-%s-%s command=release" % (device.worker_job_id, iteration)])
+    device.worker_handshake('release', iteration)
     device.disconnect()
 
 tradefed_stdout.close()
-if vts_monitor_enabled:
-    monitor_vts_output.kill()
-    vts_run_details.close()
 
 # Locate and parse test result.
 result_dir = '%s/results' % args.TEST_PATH
