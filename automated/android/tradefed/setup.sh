@@ -5,7 +5,7 @@
 . ../../lib/sh-test-lib
 . ../../lib/android-test-lib
 
-SUITE=""
+TEST_SUITE=""
 
 usage() {
     echo "Usage: $0 [-s <CTS|VTS>]" 1>&2
@@ -14,7 +14,7 @@ usage() {
 
 while getopts ':s:' opt; do
     case "${opt}" in
-        s) SUITE="${OPTARG}" ;;
+        s) TEST_SUITE="${OPTARG}" ;;
         *) usage ;;
     esac
 done
@@ -27,7 +27,7 @@ else
 fi
 REQUIRE_i386=false
 PKG_DEPS="--no-install-recommends usbutils wget zip aapt python-pexpect"
-if [ "${SUITE}" != "CTS" ]; then
+if [ "${TEST_SUITE}" != "CTS" ]; then
     REQUIRE_i386=true
     PKG_DEPS="${PKG_DEPS} curl xz-utils python-lxml python-setuptools lib32z1-dev libc6-dev-i386 lib32gcc1 libc6:i386 libstdc++6:i386 libgcc1:i386 zlib1g:i386 libncurses5:i386 python-dev python-protobuf protobuf-compiler python-virtualenv python-pip"
 fi

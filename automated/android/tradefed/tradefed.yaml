@@ -26,7 +26,7 @@ params:
     TEST_PATH: "android-cts"
     # Test suite that will be executed. CTS or VTS. This parameter is currently only used to select
     # required dependencies.
-    SUITE: ""
+    TEST_SUITE: ""
     # Specify result format: aggregated or atomic
     RESULTS_FORMAT: "aggregated"
     # Specify url and token for file uploading.
@@ -45,8 +45,8 @@ run:
         - cd ./automated/android/tradefed
         # Run setup.sh in the original shell to reserve env variables.
         - |
-            echo "Selected suite: "${SUITE}"
-        - . ./setup.sh -s "${SUITE}"
+            echo "Selected suite: "${TEST_SUITE}"
+        - . ./setup.sh -s "${TEST_SUITE}"
         - echo "after ./setup.sh"
         # delete the test user to clean environment
         - userdel testuser -r -f || true
