@@ -25,16 +25,20 @@ if echo "$ANDROID_VERSION" | grep aosp-master ; then
 else
     JDK="openjdk-8-jre-headless"
 fi
+REQUIRE_i386=false
 PKG_DEPS="--no-install-recommends usbutils wget zip aapt python-pexpect"
 if [ "${SUITE}" != "CTS" ]; then
+    REQUIRE_i386=true
     PKG_DEPS="${PKG_DEPS} curl xz-utils python-lxml python-setuptools lib32z1-dev libc6-dev-i386 lib32gcc1 libc6:i386 libstdc++6:i386 libgcc1:i386 zlib1g:i386 libncurses5:i386 python-dev python-protobuf protobuf-compiler python-virtualenv python-pip"
 fi
 
 dist_name
 case "${dist}" in
     ubuntu)
-        dpkg --add-architecture i386
-        apt-get update -q
+        if [ "${REQUIRE_i386}" = true ]; then
+            dpkg --add-architecture i386
+            apt-get update -q
+        fi
         install_deps "${PKG_DEPS} ${JDK}"
         ;;
     *)
