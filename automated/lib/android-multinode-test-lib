@@ -149,10 +149,10 @@ share_local_device_over_adb_tcpip() {
 # synchronization.
 connect_to_remote_adb_tcpip_devices() {
     [ "$#" -lt 1 -o "$#" -gt 2 ] && \
-        error_msg "Usage: connect_to_remote_adb_tcpip_devices adb_connect_timeout [worker_device_mapping_file]"
+        error_msg "Usage: connect_to_remote_adb_tcpip_devices adb_connect_timeout [device_worker_mapping_file]"
 
     adb_connect_timeout="$1"
-    worker_device_mapping_file="$2"
+    device_worker_mapping_file="$2"
 
     lava-sync startHandover
     # For lava-wait-all, all involved nodes must invoke lava-send with the same message id,
@@ -162,51 +162,54 @@ connect_to_remote_adb_tcpip_devices() {
     lava-send dutAddress
     lava-wait-all dutAddress
 
-    cacheLines="$(cat "/tmp/lava_multi_node_cache.txt" | grep "dutAddress" | grep -ve '^$')"
-    workerDeviceMapping=""
+    cacheLines="$(cat "/tmp/lava_multi_node_cache.txt" | grep "dutAddress" | grep -v '^$')"
+    deviceWorkerMapping=""
 
     for line in $cacheLines; do
         # <workerJobId>:dutAddress=<dutAddress>
-        workerHost="$(echo "$line" | cut -d: -f 1)"
         dutAddress="$(echo "$line"| sed 's/.*dutAddress=//')"
-        workerDeviceMapping="${workerDeviceMapping}${workerHost};${dutAddress}\n"
+        workerHost="$(echo "$line" | cut -d: -f1)"
+        deviceWorkerMapping="${deviceWorkerMapping}${dutAddress};${workerHost}\n"
     done
-    workerDeviceMapping="$(echo "${workerDeviceMapping}" | grep -ve '^$')"
-
-    if [ "${worker_device_mapping_file}" ]; then
-        # Make mapping between worker host (job) ids and attached DUTs accessible to subsequent tests:
-        echo "${workerDeviceMapping}" > "${worker_device_mapping_file}"
-        info_msg "Worker job id to device mapping stored in ${worker_device_mapping_file}:"
-        info_msg "${workerDeviceMapping}"
-    else
-        info_msg "NOT storing worker job id to device mapping, empty filename specified."
-    fi
+    deviceWorkerMapping="$(echo "${deviceWorkerMapping}" | grep -v '^$')"
 
     lava-sync finishHandover
     # adb is not super reliable, it too often sees connected and authorized devices as "offline"
     adb kill-server || true
 
     # Connect to remote devices and wait until they appear online
-    for workerToDevice in ${workerDeviceMapping}; do
-        device="$(echo ${workerToDevice} | cut -d';' -f 2)"
+    for deviceToWorker in ${deviceWorkerMapping}; do
+        device="$(echo ${deviceToWorker} | cut -d';' -f1)"
         adb connect "${device}"
     done
 
-    for workerToDevice in ${workerDeviceMapping}; do
-        device="$(echo ${workerToDevice} | cut -d';' -f 2)"
+    for deviceToWorker in ${deviceWorkerMapping}; do
+        device="$(echo ${deviceToWorker} | cut -d';' -f1)"
         retVal=0
         if ! timeout "${adb_connect_timeout}" adb -s "${device}" wait-for-device; then
             error_fatal "adb wait-for-device for ${device} timed out after ${adb_connect_timeout} seconds."
         fi
     done
 
-    connectedDevices="$(adb devices | grep -ve '^\*' -ve '^$' | tail -n +2 | \
-        grep '\sdevice$' | cut -f 1)"
-    numConnectedDevices="$(echo "${connectedDevices}" | wc -l)"
+    numRemoteDevices="$(echo "${deviceToWorker}" | wc -l)"
+    info_msg "All ${numRemoteDevices} remote devices are connected and online."
 
-    if [ "${numConnectedDevices}" -ne "$(expr 1 + $(echo "${workerDeviceMapping}" | wc -l))" ]; then
-        error_fatal "Could not connect to all devices."
+    info_msg "Now adding devices locally connected via USB."
+    connectedDevices="$(adb devices | grep -E '^([:\.a-z0-9]+)\s+device$' | cut -f1)"
+    for device in ${connectedDevices}; do
+        if [ "$(echo ${deviceToWorker} | cut -d';' -f1 | grep -xc "${device}")" -eq 0 ] then
+            deviceWorkerMapping="${deviceWorkerMapping}${device};\n"
+            info_msg "Local device: ${device}"
+        fi
+    done
+    deviceWorkerMapping="$(echo "${deviceWorkerMapping}" | grep -v '^$')"
+
+    if [ "${device_worker_mapping_file}" ]; then
+        # Make mapping between attached DUTs and worker job ids and accessible to subsequent tests:
+        echo "${deviceWorkerMapping}" > "${device_worker_mapping_file}"
+        info_msg "Mapping between devices and to worker job ids stored in ${device_worker_mapping_file}:"
+        info_msg "${deviceWorkerMapping}"
     else
-        info_msg "All ${numConnectedDevices} remote and local devices connected and online."
+        info_msg "NOT storing device to worker job id mapping, empty filename specified."
     fi
 }

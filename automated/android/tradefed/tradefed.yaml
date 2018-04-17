@@ -24,9 +24,6 @@ params:
     # set to the name of the top directory in TEST_URL archive
     # This should be 'android-cts' for CTS and android-vts for VTS
     TEST_PATH: "android-cts"
-    # Test suite that will be executed. CTS or VTS. This parameter is currently only used to select
-    # required dependencies.
-    TEST_SUITE: ""
     # Specify result format: aggregated or atomic
     RESULTS_FORMAT: "aggregated"
     # Specify url and token for file uploading.
@@ -36,24 +33,19 @@ params:
     AP_KEY: ""
     # Specify the failures number to be printed
     FAILURES_PRINTED: "0"
-    WORKER_DEVICE_MAPPING_FILE: ""
-    SKIP_INSTALL_ADB: "false"
-    SKIP_ADB_ROOT: "false"
 
 run:
     steps:
         - cd ./automated/android/tradefed
         # Run setup.sh in the original shell to reserve env variables.
-        - |
-            echo "Selected suite: ${TEST_SUITE}"
-        - . ./setup.sh -s "${TEST_SUITE}"
+        - . ./setup.sh
         - echo "after ./setup.sh"
         # delete the test user to clean environment
         - userdel testuser -r -f || true
         # create test use to run the cts/vts tests
         - useradd -m testuser && echo "testuser created successfully"
         - chown testuser:testuser .
-        - sudo -u testuser ./tradefed.sh  -o "${TIMEOUT}" -c "${TEST_URL}" -t "${TEST_PARAMS}" -p "${TEST_PATH}" -r "${RESULTS_FORMAT}" -n "${ANDROID_SERIALS}" -m "${WORKER_DEVICE_MAPPING_FILE}" -f "${FAILURES_PRINTED}" -a "${AP_SSID}" -k "${AP_KEY}"
+        - sudo -u testuser ./tradefed.sh  -o "${TIMEOUT}" -c "${TEST_URL}" -t "${TEST_PARAMS}" -p "${TEST_PATH}" -r "${RESULTS_FORMAT}" -n "${ANDROID_SERIAL}" -f "${FAILURES_PRINTED}" -a "${AP_SSID}" -k "${AP_KEY}"
         # Upload test log and result files to artifactorial.
         - cp -r ./${TEST_PATH}/results ./output/ || true
         - cp -r ./${TEST_PATH}/logs ./output/ || true
@@ -66,4 +58,4 @@ run:
         - ../../utils/send-to-lava.sh ./output/result.txt
         - userdel testuser -f -r || true
         # When adb device lost, end test job to mark it as 'incomplete'.
-        - IFS=$','; for serial in $ANDROID_SERIALS; do if ! adb -s "${serial}" shell echo ok; then error_msg "adb device ${serial} lost!"; fi done; unset IFS
+        - if ! adb shell echo ok; then error_fatal "adb device $ANDROID_SERIAL lost!"; fi

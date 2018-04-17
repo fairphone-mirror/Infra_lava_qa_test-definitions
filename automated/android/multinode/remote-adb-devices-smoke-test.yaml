@@ -13,14 +13,14 @@ metadata:
         - functional
 
 params:
-    WORKER_DEVICE_MAPPING_FILE: "/tmp/workerDeviceMapping"
+    DEVICE_WORKER_MAPPING_FILE: "/tmp/deviceWorkerMapping"
 
 run:
     steps:
-        - workerDeviceMapping="$(cat "${WORKER_DEVICE_MAPPING_FILE}")"
+        - deviceWorkerMapping="$(cat "${DEVICE_WORKER_MAPPING_FILE}")"
         - |
-          for workerToDevice in ${workerDeviceMapping}; do
-            device="$(echo ${workerToDevice} | cut -d';' -f 2)"
+          for deviceToWorker in ${deviceWorkerMapping}; do
+            device="$(echo ${deviceToWorker} | cut -d';' -f1)"
             echo "${device}: $(adb -s "${device}" shell service call iphonesubinfo 1 | \
               grep -oE '(\.[0-9])|([0-9]\.)' | grep -oE '[0-9]' | tr -d '\n')"
           done

@@ -20,42 +20,11 @@ import py_test_lib  # nopep8
 OUTPUT = '%s/output' % os.getcwd()
 RESULT_FILE = '%s/result.txt' % OUTPUT
 TRADEFED_STDOUT = '%s/tradefed-stdout.txt' % OUTPUT
-TRADEFED_LOGCAT = '%s/tradefed-logcat-%s.txt' % (OUTPUT, '%s')
+TRADEFED_LOGCAT = '%s/tradefed-logcat.txt' % OUTPUT
 TEST_PARAMS = ''
 AGGREGATED = 'aggregated'
 ATOMIC = 'atomic'
 
-class Device:
-    ip_port_rx = re.compile("^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$")
-    def __init__(self, serial_or_address, worker_job_id=None):
-        self.serial_or_address = serial_or_address
-        self.connection_is_tcpip = bool(Device.ip_port_rx.match(serial_or_address))
-        self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
-        self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
-        self.worker_job_id = worker_job_id
-
-    def check_available(self, timeout=30):
-        return subprocess.call(['timeout', str(timeout), 'adb', '-s', self.serial_or_address, 'shell', 'echo', 'OK']) == 0
-
-    def try_reconnect(self, reconnectTimeout=60):
-        if not self.connection_is_tcpip:
-            return False
-        # adb may not yet have realized that the connection is broken
-        subprocess.call(['adb', 'disconnect', self.serial_or_address])
-
-        if subprocess.call(['timeout', str(reconnectTimeout), 'adb', 'connect',
-            self.serial_or_address]) != 0:
-            return False
-        if not self.check_available():
-            return False
-        # reestablish logcat connection
-        self.tradefed_logcat.kill()
-        self.tradefed_logcat = subprocess.Popen(['adb', '-s', self.serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
-        return True
-
-    def disconnect(self):
-        self.tradefed_logcat.kill()
-        self.tradefed_logcat_out.close()
 
 def result_parser(xml_file, result_format):
     etree_file = open(xml_file, 'rb')
@@ -177,11 +146,6 @@ parser.add_argument('-r', dest='RESULTS_FORMAT', required=False,
                     help="The format of the saved results. 'aggregated' means number of \
                     passed and failed tests are recorded for each module. 'atomic' means \
                     each test result is recorded separately")
-parser.add_argument('-s', dest='ANDROID_SERIALS_CSV', required=False,
-                    help="Comma-separated list of serial numbers or IP addresses of devices to be used in the test. \
-                    If this is not specified, exactly one device must visible to adb.")
-parser.add_argument('-m', dest='DEVICE_WORKER_MAPPING_FILE', required=False,
-                    help="TODO document")
 
 ## The total number of failed test cases to be printed for this job
 ## Print too much failures would cause the lava job timed out
@@ -211,51 +175,9 @@ formatter = logging.Formatter('%(asctime)s - %(name)s: %(levelname)s: %(message)
 ch.setFormatter(formatter)
 logger.addHandler(ch)
 
-# List locally connected devices (that do not have a worker job id)
-ANDROID_SERIALS = args.ANDROID_SERIALS_CSV.split(',') \
-    if args.ANDROID_SERIALS_CSV is not None else None
-if ANDROID_SERIALS is None:
-    try:
-        output = subprocess.check_output(['adb', 'get-serialno'], stderr=subprocess.STDOUT).strip()
-        ANDROID_SERIALS = [output]
-    except subprocess.CalledProcessError as e:
-        logger.error("Exactly one device must be present if not providing serial numbers (error: %s)" \
-            % e.output)
-        sys.exit(1)
-
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
-
-# NOTE: Don't depend on the serial or IP of the device as identifier, as this may potentially change
-# at runtime (even though this case is not yet considered).
-devices = [ Device(serial_or_address) for serial_or_address in ANDROID_SERIALS ]
-
-# Now append remote devices:
-if args.DEVICE_WORKER_MAPPING_FILE is None:
-    logger.info("No device mapping file defined, assuming to work only on locally connected devices.")
-else:
-    try:
-        with open(args.DEVICE_WORKER_MAPPING_FILE) as mappingFile:
-            for line in mappingFile:
-                workerToDevice = line.strip().split(sep=";")
-                worker_job_id=workerToDevice[0]
-                deviceAddress=workerToDevice[1]
-                previousDevice = [d for d in devices if d.serial_or_address == deviceAddress]
-                if len(previousDevice) != 0:
-                    previousDevice[0].worker_job_id = worker_job_id
-                else:
-                    devices.append(Device(deviceAddress, worker_job_id))
-    except OSError as e:
-        logger.error("Mapping file cannot be opened: %s" % args.DEVICE_WORKER_MAPPING_FILE)
-        sys.exit(1)
-
-logger.info('Configured devices:')
-for device in devices:
-    if device.worker_job_id is None:
-        logger.info("%s (locally connected via USB)" % device.serial_or_address)
-    else:
-        logger.info("%s (remote worker job id: %s" % (device.serial_or_address, device.worker_job_id))
-
-tradefed_stdout = open(TRADEFED_STDOUT, 'w')
+tradefed_logcat_out = open(TRADEFED_LOGCAT, 'w')
+tradefed_logcat = subprocess.Popen(['adb', 'logcat'], stdout=tradefed_logcat_out)
 
 logger.info('Test params: %s' % args.TEST_PARAMS)
 logger.info('Starting tradefed shell test...')
@@ -290,60 +212,28 @@ except pexpect.TIMEOUT:
     result = 'lunch-tf-shell fail'
     py_test_lib.add_result(RESULT_FILE, result)
 
-# Loop while TradeFed is running.
-# Meanwhile, try to keep all devices accessible. For remote devices, use handshakes to inform remote
-# workers that their locally connected device needs to be reset.
-# The worker host side of the LAVA MultiNode messages is implemented in
-# wait-and-keep-local-device-accessible.yaml
 fail_to_complete = False
-iteration = 0
 while child.isalive():
-    iteration += 1  # see worker side: both roles have to start with the same iteration count (1)
     subprocess.call('echo')
     subprocess.call(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
-    have_living_devices = False
-    for device in devices:
-        if device.check_available(timeout=30):
-            logger.info('adb device %s is alive' % device.serial_or_address)
-            have_living_devices = True
-            # Tell the hosting worker that everything is fine
-            subprocess.call(['lava-send',
-                "master-sync-%s-%s command=continue" % (device.worker_job_id, iteration)])
-            subprocess.call(['lava-wait',
-                "worker-sync-%s-%s" % (device.worker_job_id, iteration)])
-            continue
-
-        logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
-        # Tell the hosting worker that something is broken
-        subprocess.call(['lava-send',
-            "master-sync-%s-%s command=reconnect" % (device.worker_job_id, iteration)])
-        # Wait until this is done, it may take a while.
-        # The hosting worker should make sure that the device is completely booted and available
-        # via adb tcpip, if possible. (The worker has usb access and this more control over the device.)
-        subprocess.call(['lava-wait',
-            "worker-sync-%s-%s" % (device.worker_job_id, iteration)])
-        # Now we could read the "result" value from the MultiNode cache, but well, if we can
-        # reconnect we know that it works.
-
-        if device.try_reconnect():
-            logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
-        else:
-            logger.warning('adb connection to %s lost and reconnect failed! Trying to continue with remaining devices' % device.serial_or_address)
-
-        logger.debug('Dumping state of adb/usb devices.')
+    adb_command = "adb shell echo OK"
+    adb_check = subprocess.Popen(shlex.split(adb_command))
+    if adb_check.wait() != 0:
+        logger.debug('adb connection lost! Trying to dump logs of all invocations...')
         child.sendline('d l')
+        time.sleep(30)
         subprocess.call(['sh', '-c', '. ../../lib/sh-test-lib && . ../../lib/android-test-lib && adb_debug_info'])
         logger.debug('"adb devices" output')
         subprocess.call(['adb', 'devices'])
-
-    if not have_living_devices:
-        logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
+        logger.error('adb connection lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
         time.sleep(300)
         child.terminate(force=True)
         result = 'check-adb-connectivity fail'
         py_test_lib.add_result(RESULT_FILE, result)
         break
+    else:
+        logger.info('adb device is alive')
 
     # Check if all tests finished every minute.
     m = child.expect(['ResultReporter: Full Result:',
@@ -373,18 +263,14 @@ while child.isalive():
         logger.info('Printing tradefed recent output...')
         subprocess.call(['tail', TRADEFED_STDOUT])
 
-iteration += 1
-
 if fail_to_complete:
     py_test_lib.add_result(RESULT_FILE, 'tradefed-test-run fail')
 else:
     py_test_lib.add_result(RESULT_FILE, 'tradefed-test-run pass')
 
 logger.info('Tradefed test finished')
-for device in devices:
-    subprocess.call(['lava-send', "master-sync-%s-%s command=release" % (device.worker_job_id, iteration)])
-    device.disconnect()
-
+tradefed_logcat.kill()
+tradefed_logcat_out.close()
 tradefed_stdout.close()
 if vts_monitor_enabled:
     monitor_vts_output.kill()

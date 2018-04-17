@@ -14,10 +14,10 @@ metadata:
 
 params:
     ADB_CONNECT_TIMEOUT: "60"
-    WORKER_DEVICE_MAPPING_FILE: ""
+    DEVICE_WORKER_MAPPING_FILE: "/tmp/deviceWorkerMapping"
 
 run:
     steps:
         - . ./automated/lib/sh-test-lib
         - . ./automated/lib/android-multinode-test-lib
-        - connect_to_remote_adb_tcpip_devices "${ADB_CONNECT_TIMEOUT}" "${WORKER_DEVICE_MAPPING_FILE}"
+        - connect_to_remote_adb_tcpip_devices "${ADB_CONNECT_TIMEOUT}" "${DEVICE_WORKER_MAPPING_FILE}"

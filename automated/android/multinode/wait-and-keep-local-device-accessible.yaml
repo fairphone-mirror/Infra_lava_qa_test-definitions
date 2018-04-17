@@ -37,7 +37,7 @@ run:
         - |
             while true; do
               lava-wait master-sync-$(lava-self)-${iteration}
-              command="$(cat /tmp/lava_multi_node_cache.txt | grep "command" | sed 's/.*command=//' | grep -ve '^$')"
+              command="$(cat /tmp/lava_multi_node_cache.txt | grep "command" | sed 's/.*command=//' | grep -v '^$')"
               result="pass"
               case "${command}" in
                 continue)
