@@ -407,7 +407,7 @@ while child.isalive():
         break
 
     if failures_count != 0:
-        if args.TEST_RETRY_PARAMS is not None:
+        if args.TEST_RETRY_PARAMS is None:
             logger.debug('NOT retrying TradeFed session as TEST_RETRY_PARAMS is not defined.')
         elif not retry_check.should_continue():
             logger.info('NOT retrying TradeFed session as maximum number of retries is reached.')
