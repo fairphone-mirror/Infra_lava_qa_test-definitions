@@ -50,7 +50,7 @@ run:
             if [ -z "${DEVICE_WORKER_MAPPING}" -o ! -f "${DEVICE_WORKER_MAPPING}" ]; then
                 lava-test-raise "Parameter DEVICE_WORKER_MAPPING must be defined and point to an existing file."
             fi
-        - lava-install-packages --no-install-recommends aapt default-jre-headless python3-pexpect usbutils wget xz-utils zip
+        - lava-install-packages --no-install-recommends aapt curl default-jre-headless python3-pexpect usbutils wget xz-utils zip
         # delete the test user to clean environment
         - userdel testuser -r -f || true
         # create test use to run the cts/vts tests
