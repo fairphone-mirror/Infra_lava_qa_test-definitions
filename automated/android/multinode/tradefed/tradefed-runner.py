@@ -411,7 +411,7 @@ while child.isalive():
             logger.debug('NOT retrying TradeFed session as TEST_RETRY_PARAMS is not defined.')
         elif not retry_check.should_continue():
             logger.info('NOT retrying TradeFed session as maximum number of retries is reached.')
-        else
+        else:
             logger.info('Retrying with results of session %s' % tradefed_session_id)
             try:
                 child.expect(prompt, timeout=60)
