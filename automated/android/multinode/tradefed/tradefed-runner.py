@@ -387,19 +387,20 @@ while child.isalive():
         child.expect(results_heading_re, timeout=60)
         results_line_re = re.compile('(%s)%s' %
             (str(tradefed_session_id), # Expect the current session ID in the output
-                results_line_re_without_session))
-        result_lines=child.read()
-        result_line_match = results_line_re.search(str(result_lines))
-        if result_line_match is None:
+            results_line_re_without_session))
+        child.expect(results_line_re, timeout=60)
+        output_lines = subprocess.check_output(['tail', TRADEFED_STDOUT])
+        output_lines_match = results_line_re.search(str(output_lines))
+        if output_lines_match is None:
             logger.error('Unexpected TradeFed output. Could not find expected results line for the \
                 current TradeFed session (%s)' % str(tradefed_session_id))
             sys.exit(1)
-        session_pass_fail_modules = re.split(r'\s+', result_line_match.group())
-        failures_count = session_pass_fail_modules[2]
+        # Failure count is expected in the third column, see results_heading_re
+        failures_count = re.split(r'\s+', output_lines_match.group())[2]
         retry_check.post_result(failures_count)
     except pexpect.TIMEOUT as e:
         print(e)
-        logger.debug('Fetching results summary was unsuccessful. Force killing the child process...')
+        logger.error('Fetching results summary was unsuccessful. Force killing the child process...')
         child.terminate(force=True)
         break
 
@@ -411,7 +412,7 @@ while child.isalive():
             tradefed_session_id += 1
         except pexpect.TIMEOUT:
             print(e)
-            logger.debug('Retry start was unsuccessful. Force killing the child process...')
+            logger.error('Retry start was unsuccessful. Force killing the child process...')
             child.terminate(force=True)
             break
         continue
