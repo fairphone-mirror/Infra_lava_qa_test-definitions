@@ -200,6 +200,7 @@ class RetryCheck:
             self.current_retry += 1
         else:
             self.current_retry = 1
+            self.last_value = value
 
     def should_continue(self):
         return (self.current_retry < self.total_max_retries
