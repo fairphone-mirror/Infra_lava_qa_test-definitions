@@ -149,7 +149,7 @@ share_local_device_over_adb_tcpip() {
 # synchronization.
 connect_to_remote_adb_tcpip_devices() {
     [ "$#" -lt 1 -o "$#" -gt 2 ] && \
-        error_msg "Usage: connect_to_remote_adb_tcpip_devices adb_connect_timeout [device_worker_mapping_file]"
+        error_fatal "Usage: connect_to_remote_adb_tcpip_devices adb_connect_timeout [device_worker_mapping_file]"
 
     adb_connect_timeout="$1"
     device_worker_mapping_file="$2"

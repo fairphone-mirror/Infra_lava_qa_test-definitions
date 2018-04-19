@@ -115,12 +115,16 @@ adb_root() {
 }
 
 wait_boot_completed() {
-    [ "$#" -ne 1 ] && error_msg "Usage: wait_for_boot_completed timeout_in_seconds"
+    set +x
+
+    [ "$#" -ne 1 ] && error_fatal "Usage: wait_for_boot_completed timeout_in_seconds"
     timeout="$1"
 
     if [ -z "${ANDROID_SERIALS}" ]; then
         ANDROID_SERIALS="${ANDROID_SERIAL}"
     fi
+
+    info_msg "Waiting up to ${timeout} seconds for the following device(s) to complete booting: ${ANDROID_SERIALS}"
 
     IFS=$','; for device in ${ANDROID_SERIALS}; do
         boot_completed=false
@@ -140,6 +144,8 @@ wait_boot_completed() {
             error_msg "wait_boot_completed timed out after ${timeout} seconds on ${device}"
         fi
     done; unset IFS
+
+    set -x
 }
 
 wait_homescreen() {
@@ -265,6 +271,8 @@ adb_shell_which() {
 }
 
 disable_suspend() {
+    set +x
+
     if [ -z "${ANDROID_SERIALS}" ]; then
         ANDROID_SERIALS="${ANDROID_SERIAL}"
     fi
@@ -279,6 +287,8 @@ disable_suspend() {
         adb -s "${device}" shell input keyevent KEYCODE_MENU  ##unlock the home screen
         adb -s "${device}" shell svc power stayon "${value}"
     done; unset IFS
+
+    set +x
 }
 
 parse_common_args() {
