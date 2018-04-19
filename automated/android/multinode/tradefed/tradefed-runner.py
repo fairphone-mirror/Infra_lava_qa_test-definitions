@@ -398,24 +398,31 @@ while child.isalive():
         # Failure count is expected in the third column, see results_heading_re
         failures_count = re.split(r'\s+', output_lines_match.group())[2]
         retry_check.post_result(failures_count)
+        logger.info('Finished TradeFed session %s with %s failures.'
+            % (tradefed_session_id, failures_count))
     except pexpect.TIMEOUT as e:
         print(e)
         logger.error('Fetching results summary was unsuccessful. Force killing the child process...')
         child.terminate(force=True)
         break
 
-    if retry_check.should_continue() and args.TEST_RETRY_PARAMS is not None:
-        logger.debug('Retrying with results of session %s' % tradefed_session_id)
-        try:
-            child.expect(prompt, timeout=60)
-            child.sendline('%s --retry %s' % (args.TEST_RETRY_PARAMS, str(tradefed_session_id)))
-            tradefed_session_id += 1
-        except pexpect.TIMEOUT:
-            print(e)
-            logger.error('Retry start was unsuccessful. Force killing the child process...')
-            child.terminate(force=True)
-            break
-        continue
+    if failures_count != 0:
+        if args.TEST_RETRY_PARAMS is not None:
+            logger.debug('NOT retrying TradeFed session as TEST_RETRY_PARAMS is not defined.')
+        elif not retry_check.should_continue():
+            logger.info('NOT retrying TradeFed session as maximum number of retries is reached.')
+        else
+            logger.info('Retrying with results of session %s' % tradefed_session_id)
+            try:
+                child.expect(prompt, timeout=60)
+                child.sendline('%s --retry %s' % (args.TEST_RETRY_PARAMS, str(tradefed_session_id)))
+                tradefed_session_id += 1
+            except pexpect.TIMEOUT:
+                print(e)
+                logger.error('Retry start was unsuccessful. Force killing the child process...')
+                child.terminate(force=True)
+                break
+            continue
 
     try:
         child.expect(prompt, timeout=60)
