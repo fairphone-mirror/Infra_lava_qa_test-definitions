@@ -211,9 +211,9 @@ parser.add_argument('-t', dest='TEST_PARAMS', required=True,
                     help="tradefed shell test parameters")
 parser.add_argument('-u', dest='TEST_RETRY_PARAMS', required=False,
                     help="tradefed shell test parameters for tradefed session retry")
-parser.add_argument('-i', dest='MAX_RETRIES', required=False, default=10,
+parser.add_argument('-i', dest='MAX_RETRIES', required=False, default=10, type=int,
                     help="Maximum number of tradefed retry runs")
-parser.add_argument('-j', dest='RETRIES_IF_UNCHANGED', required=False, default=3,
+parser.add_argument('-j', dest='RETRIES_IF_UNCHANGED', required=False, default=3, type=int,
                     help="Number of retries if the failure count does not change.")
 parser.add_argument('-p', dest='TEST_PATH', required=True,
                     help="path to tradefed package top directory")

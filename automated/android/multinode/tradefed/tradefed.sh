@@ -12,6 +12,7 @@ TEST_URL="http://testdata.validation.linaro.org/cts/android-cts-7.1_r1.zip"
 TEST_PARAMS="run cts -m CtsBionicTestCases --disable-reboot --skip-preconditions --skip-device-info"
 TEST_RETRY_PARAMS="run cts --disable-reboot --skip-preconditions --skip-device-info"
 MAX_RETRIES="10"
+RETRIES_IF_UNCHANGED="3"
 TEST_PATH="android-cts"
 RESULT_FORMAT="aggregated"
 RESULT_FILE="$(pwd)/output/result.txt"
@@ -24,11 +25,11 @@ AP_SSID=""
 AP_KEY=""
 
 usage() {
-    echo "Usage: $0 [-o timeout] [ -m deviceWorkerMappingFile] [-c cts_url] [-t test_params] [-u test_retry_params] [-i max_retries] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
+    echo "Usage: $0 [-o timeout] [ -m deviceWorkerMappingFile] [-c cts_url] [-t test_params] [-u test_retry_params] [-i max_retries] [-i retries_if_unchanged] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
     exit 1
 }
 
-while getopts ':o:m:c:t:u:i:p:r:f:a:k:' opt; do
+while getopts ':o:m:c:t:u:i:j:p:r:f:a:k:' opt; do
     case "${opt}" in
         o) TIMEOUT="${OPTARG}" ;;
         m) DEVICE_WORKER_MAPPING_FILE="${OPTARG}" ;;
@@ -36,6 +37,7 @@ while getopts ':o:m:c:t:u:i:p:r:f:a:k:' opt; do
         t) TEST_PARAMS="${OPTARG}" ;;
         u) TEST_RETRY_PARAMS="${OPTARG}" ;;
         i) MAX_RETRIES="${OPTARG}" ;;
+        j) RETRIES_IF_UNCHANGED="${OPTARG}" ;;
         p) TEST_PATH="${OPTARG}" ;;
         r) RESULT_FORMAT="${OPTARG}" ;;
         f) FAILURES_PRINTED="${OPTARG}" ;;
@@ -102,7 +104,7 @@ adb_join_wifi "${AP_SSID}" "${AP_KEY}"
 info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
 
 ./tradefed-runner.py -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" \
-    -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" \
+    -j "${RETRIES_IF_UNCHANGED}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" \
     -m "${DEVICE_WORKER_MAPPING_FILE}"
 
 disable_suspend false
