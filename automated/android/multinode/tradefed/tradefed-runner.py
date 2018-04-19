@@ -396,10 +396,10 @@ while child.isalive():
                 current TradeFed session (%s)' % str(tradefed_session_id))
             sys.exit(1)
         # Failure count is expected in the third column, see results_heading_re
-        failures_count = re.split(r'\s+', output_lines_match.group())[2]
+        failures_count = int(re.split(r'\s+', output_lines_match.group())[2])
         retry_check.post_result(failures_count)
         logger.info('Finished TradeFed session %s with %s failures.'
-            % (tradefed_session_id, failures_count))
+            % (tradefed_session_id, str(failures_count)))
     except pexpect.TIMEOUT as e:
         print(e)
         logger.error('Fetching results summary was unsuccessful. Force killing the child process...')
