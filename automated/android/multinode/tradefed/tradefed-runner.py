@@ -78,7 +78,7 @@ class Device:
         return True
 
 def result_parser(xml_file, result_format):
-    etree_file = open(xml_file, 'rb')
+    etree_file = open(xml_file)
     etree_content = etree_file.read()
     rx = re.compile("&#([0-9]+);|&#x([0-9a-fA-F]+);")
     endpos = len(etree_content)
