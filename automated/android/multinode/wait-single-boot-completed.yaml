@@ -21,8 +21,8 @@ params:
 run:
     steps:
         - . ./automated/lib/sh-test-lib
-        - . ./automated/lib/android-multinode-test-lib
-        - retVal=0; wait_single_boot_completed "${TIMEOUT}" || retVal=$?
+        - . ./automated/lib/android-test-lib
+        - retVal=0; wait_boot_completed "${TIMEOUT}" || retVal=$?
         - |
             if [ "${retVal}" -ne 0 -a "${RAISE_ON_FAILURE}" = "true" ]; then
                 lava-test-raise "Device did not boot up during the timeout (${TIMEOUT})."

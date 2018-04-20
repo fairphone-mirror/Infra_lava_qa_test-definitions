@@ -20,11 +20,7 @@ params:
     # Download CTS package or copy it from local disk.
     # CTS_URL: "/root/android-cts/linaro/7.1_r1/android-cts-7.1_r1.zip"
     TEST_URL: "http://testdata.validation.linaro.org/cts/android-cts-7.1_r1.zip"
-    TEST_PARAMS: "run cts -m CtsBionicTestCases --disable-reboot --skip-preconditions --skip-device-info"
-    # Parameter list for session retries. This list must not define the tests to be executed, as
-    # these are already defined by the existing session.
-    # For retries, ' --retry <session_id>' will automatically be appended.
-    TEST_PARAMS: "run cts --disable-reboot --skip-preconditions --skip-device-info"
+    TEST_PARAMS: "run cts -m CtsBionicTestCases --abi arm64-v8a --disable-reboot --skip-preconditions --skip-device-info"
     # set to the name of the top directory in TEST_URL archive
     # This should be 'android-cts' for CTS and android-vts for VTS
     TEST_PATH: "android-cts"

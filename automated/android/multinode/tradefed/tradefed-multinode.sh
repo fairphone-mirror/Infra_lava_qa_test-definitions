@@ -61,8 +61,14 @@ fi
 ANDROID_SERIALS="${ANDROID_SERIALS%,}"
 
 
-wait_boot_completed "${TIMEOUT}"
-disable_suspend
+IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
+    wait_boot_completed "${TIMEOUT}"
+done unset IFS
+
+IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
+    disable_suspend
+done unset IFS
+
 # wait_homescreen() searches logcat output for
 # 'Displayed com.android.launcher', but the log might be washed away when
 # a lot of logs generated after it. When the function not executed in
@@ -98,13 +104,17 @@ if [ -e "${TEST_PATH}/testcases/vts/testcases/kernel/linux_kselftest/kselftest_c
 fi
 
 # try to connect wifi if AP information specified
-adb_join_wifi "${AP_SSID}" "${AP_KEY}"
+IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
+    adb_join_wifi "${AP_SSID}" "${AP_KEY}"
+done unset IFS
 
 # Run tradefed test.
 info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
 
-./tradefed-runner.py -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" \
+./tradefed-runner-multinode.py -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" \
     -j "${RETRIES_IF_UNCHANGED}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" \
     -m "${DEVICE_WORKER_MAPPING_FILE}"
 
-disable_suspend false
+IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
+    disable_suspend false
+done unset IFS

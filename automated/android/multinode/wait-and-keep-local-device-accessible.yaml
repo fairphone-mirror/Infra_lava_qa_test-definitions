@@ -23,12 +23,13 @@ params:
 run:
     steps:
         - . ./automated/lib/sh-test-lib
+        - . ./automated/lib/android-test-lib
         - . ./automated/lib/android-multinode-test-lib
         - lava-test-set start keepAlive
         - |
             reconnectDevice() {
-              wait_single_boot_completed "${BOOT_TIMEOUT}"
-              wait_single_network_connected "${NETWORK_TIMEOUT}"
+              wait_boot_completed "${BOOT_TIMEOUT}"
+              wait_network_connected "${NETWORK_TIMEOUT}"
               ipAddress="$(get_ip_address "${NETWORK_TIMEOUT}")"
               dutAddress="${ipAddress}:${ADBPORT}"
               open_adb_tcpip_on_local_device "${ADB_TCPIP_RETRIES}" "${ADB_CONNECT_TEST_TIMEOUT}" "${ADBPORT}"

@@ -33,117 +33,115 @@ initialize_adb() {
     set -x
     adb_debug_info
     adb start-server
-    total_num_devices="$(adb devices | grep -ve '^$' -ve '^*' | tail -n +2 | wc -l)"
-    per_device_timeout=600
-    # Wait until previously requested devices are available, if any, otherwise wait for at least one
-    # connected device.
-    if [ -n "${ANDROID_SERIAL}" ]; then
-        info_msg "Using preselected device ${ANDROID_SERIAL}."
-        timeout "${per_device_timeout}" adb -s "${ANDROID_SERIAL}" wait-for-device || error_fatal "Device ${ANDROID_SERIAL} NOT found!"
-    elif [ -n "${ANDROID_SERIALS}" ]; then
-        info_msg "Using preselected devices ${ANDROID_SERIALS}."
-        IFS=$','; for device in ${ANDROID_SERIALS}; do
-            timeout "${per_device_timeout}" adb -s "${device}" wait-for-device || error_fatal "Device ${device} NOT found!"
-        done; unset IFS
-    else
-        info_msg "Using any available devices."
-        if [ "${total_num_devices}" -le 1 ]; then
-            timeout "${per_device_timeout}" adb wait-for-device || error_fatal "No device found!"
-        fi
-    fi
+    timeout 600 adb wait-for-device || error_fatal "Device NOT found!"
     adb devices
 
-    all_devices="$(adb devices | grep -w device | awk '{print $1}' | tr "\n" ',')"
-    all_devices=${all_devices%?} # remove trailing ','
-    num_devices="$(echo "${all_devices}" | tr ',' "\n" | wc -l)"
-    if [ "${num_devices}" -eq 0 ]; then
-        error_fatal "No devices found!"
-    fi
-
-    # One specific device requested or only one device available (LAVA default case).
-    if [ -n "${ANDROID_SERIAL}" -o "${num_devices}" -eq 1 ]; then
-        if [ -z "${ANDROID_SERIAL}" ]; then
-            ANDROID_SERIAL="${all_devices}"
-        fi
-        export ANDROID_SERIAL
-        ANDROID_SERIALS="${ANDROID_SERIAL}"
-    else # for multiple devices, make sure ANDROID_SERIAL variable is not used.
-        unset ANDROID_SERIAL
-        ANDROID_SERIALS="$all_devices"
-    fi
-
-    export ANDROID_SERIALS
-    info_msg "Default adb devices: ${ANDROID_SERIALS}"
-
-    IFS=$','; for device in ${ANDROID_SERIALS}; do
-        if timeout "${per_device_timeout}" adb -s "${device}" shell echo "Testing adb connectivity"; then
-            info_msg "Connected to device ${device} successfully"
+    if [ -z "${ANDROID_SERIAL}" ]; then
+        number="$(adb devices | grep -wc 'device')"
+        if [ "${number}" -gt 1 ]; then
+            error_msg "More than one device or emulator found! Please set ANDROID_SERIAL from test script."
+        elif [ "${number}" -eq 1 ]; then
+            ANDROID_SERIAL="$(adb get-serialno)"
         else
-            error_msg "Unable to connect to device ${device}"
+            error_msg "Device NOT found"
         fi
-    done; unset IFS
+    fi
+    export ANDROID_SERIAL
+    info_msg "Default adb device: ${ANDROID_SERIAL}"
 
+    if adb shell echo "Testing adb connectivity"; then
+        info_msg "Connected to device ${ANDROID_SERIAL} successfully"
+    else
+        error_msg "Unable to connect to device ${ANDROID_SERIAL}"
+    fi
     # disable debug
     set +x
 }
 
 adb_root() {
-    if [ -z "${ANDROID_SERIALS}" ]; then
-        ANDROID_SERIALS="${ANDROID_SERIAL}"
+    if [ "$(adb shell whoami)" = "root" ]; then
+        echo "DUT already has adbd running as root"
+    else
+        adb root
+        timeout 600 adb wait-for-device || error_msg "Device NOT found!"
+        adb devices
+        # After adb root, device number within the USB bus changes.
+        adb_debug_info
     fi
-    IFS=$','; for device in ${ANDROID_SERIALS}; do
-        if [ "$(adb -s "$device" shell whoami)" = "root" ]; then
-            echo "DUT already has adbd running as root"
-        else
-            # When restarting adb on a remote device the connection is lost (and adb root will not properly terminate).
-            # Work around this behavior.
-            if [ "$(echo "${device}" | grep -wce '[0-9\.]*:[0-9]*')" -eq 1 ]; then
-                is_tcpip_connection=true
-            else
-                is_tcpip_connection=false
-            fi
-            timeout 15 adb -s "$device" root
-            if [ "$is_tcpip_connection" = true ]; then
-                timeout 30 adb connect "${device}"
-            fi
-            timeout 600 adb -s "${device}" wait-for-device || error_msg "Device NOT found!"
-            adb devices
-            # After adb root, device number within the USB bus changes.
-            adb_debug_info
-        fi
-    done; unset IFS
 }
 
 wait_boot_completed() {
-    set +x
-
-    [ "$#" -ne 1 ] && error_fatal "Usage: wait_for_boot_completed timeout_in_seconds"
+    [ "$#" -ne 1 ] && error_msg "Usage: wait_for_boot_completed timeout_in_seconds"
     timeout="$1"
+    end=$(( $(date +%s) + timeout ))
 
-    if [ -z "${ANDROID_SERIALS}" ]; then
-        ANDROID_SERIALS="${ANDROID_SERIAL}"
+    ADB_DEVICE_PARAMS=""
+    msg="Waiting until boot completed"
+    if [ "${ANDROID_SERIAL}" ]; then
+        ADB_DEVICE_PARAMS="-s ${ANDROID_SERIAL}"
+        msg="${msg} (device: ${ANDROID_SERIAL})"
     fi
 
-    info_msg "Waiting up to ${timeout} seconds for the following device(s) to complete booting: ${ANDROID_SERIALS}"
-
-    IFS=$','; for device in ${ANDROID_SERIALS}; do
-        boot_completed=false
-        end=$(( $(date +%s) + timeout ))
-        while [ "$(date +%s)" -lt "$end" ]; do
-            if adb -s "$device" shell getprop sys.boot_completed | grep "1"; then
-                boot_completed=true
-                break
-            else
-                sleep 3
-            fi
-        done
-
-        if "${boot_completed}"; then
-            info_msg "Target ${device} booted up completely."
+    boot_completed=false
+    info_msg "${msg}"
+    while [ "$(date +%s)" -lt "$end" ]; do
+        if adb ${ADB_DEVICE_PARAMS} shell getprop sys.boot_completed | grep "1"; then
+            boot_completed=true
+            break
         else
-            error_msg "wait_boot_completed timed out after ${timeout} seconds on ${device}"
+            sleep 3
         fi
-    done; unset IFS
+    done
+
+    if "${boot_completed}"; then
+        info_msg "Target booted up completely."
+    else
+        error_msg "wait_boot_completed timed out after ${timeout} seconds"
+    fi
+}
+
+get_ip_address() {
+    [ "$#" -lt 1 -o "$#" -gt 2 ] && \
+        error_msg "Usage: get_ip_address timeout_in_seconds [device_serial_or_address]"
+    timeout_in_seconds="$1"
+    device_serial_or_address="$2"
+    adbDeviceParameters=""
+    if [ "${device_serial_or_address}" ]; then
+        adbDeviceParameters="-s ${device_serial_or_address}"
+    fi
+
+    retVal=0
+    # NOTE: The regex grep at the end filters adb debug messages and unwanted output of the ip
+    # command on Android 6 that does not apply the "scope global up" filter.
+    timeout "${timeout_in_seconds}" adb ${adbDeviceParameters} shell \
+        ip -o address show scope global up | awk '{print $4}' | \
+        awk -F"/" '{print $1}' | grep -E '([0-9]{1,3}\.){3,3}[0-9]{1,3}' || retVal=$?
+    return "${retVal}"
+}
+
+wait_network_connected() {
+    set +x
+
+    [ "$#" -ne 1 ] && error_msg "Usage: wait_network_connected timeout_in_seconds"
+    timeout_in_seconds="$1"
+
+    info_msg "Waiting ${timeout_in_seconds} seconds for the device to get an IP address."
+
+    has_ip_address=false
+    end=$(( $(date +%s) + timeout_in_seconds ))
+    while [ "$(date +%s)" -lt "$end" ]; do
+        if [ "$(get_ip_address "${timeout_in_seconds}")" ]; then
+            has_ip_address=true
+            break
+        fi
+        sleep 3
+    done
+
+    if [ "${has_ip_address}" = true ]; then
+        info_msg "Target has an IP address."
+    else
+        error_msg "wait_network_connected timed out after ${timeout_in_seconds} seconds"
+    fi
 
     set -x
 }
@@ -151,43 +149,35 @@ wait_boot_completed() {
 wait_homescreen() {
     [ "$#" -ne 1 ] && error_msg "Usage: wait_homescreen timeout_in_seconds"
 
-    if [ -z "${ANDROID_SERIALS}" ]; then
-        ANDROID_SERIALS="${ANDROID_SERIAL}"
-    fi
-
-    timeout="$1"
-
     # call disablesuspend.sh if it exists
     # on some builds, the launcher package might not be com.android.launcher,
     # in this case we expect the build to have this disablesuspend.sh script
     # which is used to check the display of homescreen.
     # if there is not such disablesuspend.sh script, then use the default check
-
-    IFS=$','; for device in ${ANDROID_SERIALS}; do
-        if adb_shell_which "disablesuspend.sh" "${device}"; then
-            if adb -s "${device}" shell /system/bin/disablesuspend.sh; then
-                info_msg "Target booted to homescreen successfully."
-                continue
-            fi
-        fi
-
-        end=$(( $(date +%s) + timeout ))
-        homescreen_displayed=false
-        while [ "$(date +%s)" -lt "$end" ]; do
-            if adb -s "${device}" logcat -sd ActivityManager:I | grep "Displayed com.android.launcher"; then
-                homescreen_displayed=true
-                break
-            else
-                sleep 3
-            fi
-        done
-
-        if "${homescreen_displayed}"; then
+    if adb_shell_which disablesuspend.sh; then
+        if adb shell /system/bin/disablesuspend.sh; then
             info_msg "Target booted to homescreen successfully."
-        else
-            error_msg "wait_homescreen timed out after ${timeout} seconds"
+            return
         fi
-    done; unset IFS
+    fi
+
+    timeout="$1"
+    end=$(( $(date +%s) + timeout ))
+    homescreen_displayed=false
+    while [ "$(date +%s)" -lt "$end" ]; do
+        if adb logcat -sd ActivityManager:I | grep "Displayed com.android.launcher"; then
+            homescreen_displayed=true
+            break
+        else
+            sleep 3
+        fi
+    done
+
+    if "${homescreen_displayed}"; then
+        info_msg "Target booted to homescreen successfully."
+    else
+        error_msg "wait_homescreen timed out after ${timeout} seconds"
+    fi
 }
 
 detect_abi() {
@@ -252,16 +242,11 @@ adb_pull() {
 }
 
 adb_shell_which() {
-    if [ "$#" -eq 2 ]; then
-        ANDROID_SERIAL="$2" # command parameter takes precedence over the global parameter
-    fi
-    if [ -z "${ANDROID_SERIAL}" ] || [ "$#" -ne 1 -a "$#" -ne 2 ]; then
-        error_msg "Usage: adb_shell_which <cmd> <serial>, or ANDROID_SERIAL=<serial> adb_shell_which <cmd>"
-    fi
+    [ "$#" -ne 1 ] && error_msg "Usage: adb_shell_which <cmd>"
     cmd="$1"
     # Only latest version adb able to return exit code.
     # Check if output of which is empty is a more reliable way.
-    which_output="$(adb -s ${ANDROID_SERIAL} shell "echo which ${cmd} | su")"
+    which_output="$(adb shell "echo which ${cmd} | su")"
     info_msg "Output of which: *${which_output}*"
     if [ -n "${which_output}" ]; then
         return 0
@@ -271,24 +256,21 @@ adb_shell_which() {
 }
 
 disable_suspend() {
-    set +x
-
-    if [ -z "${ANDROID_SERIALS}" ]; then
-        ANDROID_SERIALS="${ANDROID_SERIAL}"
-    fi
-
     value="true"
     if [ -n "$1" ]; then
         value="$1"
     fi
 
-    IFS=$','; for device in ${ANDROID_SERIALS}; do
-        info_msg "Now setting the \"power stayon\" feature of ${device} to \"${value}\""
-        adb -s "${device}" shell input keyevent KEYCODE_MENU  ##unlock the home screen
-        adb -s "${device}" shell svc power stayon "${value}"
-    done; unset IFS
+    ADB_DEVICE_PARAMS=""
+    msg="Setting the power stayon feature to ${value}"
+    if [ "${ANDROID_SERIAL}" ]; then
+        ADB_DEVICE_PARAMS="-s ${ANDROID_SERIAL}"
+        msg="${msg} (device: ${ANDROID_SERIAL})"
+    fi
 
-    set +x
+    info_msg "${msg}"
+    adb ${ADB_DEVICE_PARAMS} shell input keyevent KEYCODE_MENU  ##unlock the home screen
+    adb ${ADB_DEVICE_PARAMS} shell svc power stayon "${value}"
 }
 
 parse_common_args() {
@@ -317,6 +299,11 @@ parse_common_args() {
 #   AP_SSID: "${AP_SSID}"
 #   AP_KEY: "${AP_KEY}"
 adb_join_wifi() {
+    ADB_DEVICE_PARAMS=""
+    if [ "${ANDROID_SERIAL}" ]; then
+        ADB_DEVICE_PARAMS="-s ${ANDROID_SERIAL}"
+    fi
+
     AP_SSID=$1
     AP_KEY=$2
     if [ -z "${AP_SSID}" ] || [ -z "${AP_KEY}" ]; then
@@ -331,7 +318,7 @@ adb_join_wifi() {
     # Try to connect to wifi if found the WIFI AP information
     if [ ! -z "${AP_SSID}" ] && [ ! -z "${AP_KEY}" ]; then
         wget http://testdata.validation.linaro.org/apks/wifi/wifi.apk
-        adb install wifi.apk
-        adb shell am start -n com.steinwurf.adbjoinwifi/.MainActivity -e ssid "${AP_SSID}" -e password_type WPA -e password "${AP_KEY}"
+        adb ${ADB_DEVICE_PARAMS} install wifi.apk
+        adb ${ADB_DEVICE_PARAMS} shell am start -n com.steinwurf.adbjoinwifi/.MainActivity -e ssid "${AP_SSID}" -e password_type WPA -e password "${AP_KEY}"
     fi
 }
