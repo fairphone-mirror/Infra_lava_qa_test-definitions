@@ -111,7 +111,7 @@ def result_parser(xml_file, result_format):
         sys.exit(1)
     logger.info('Test modules in %s: %s'
                 % (xml_file, str(len(root.findall('Module')))))
-    failures_count = 0
+    failure_count = 0
     for elem in root.findall('Module'):
         # Naming: Module Name + Test Case Name + Test Name
         if 'abi' in elem.attrib.keys():
@@ -145,7 +145,7 @@ def result_parser(xml_file, result_format):
                 result = '%s_done pass' % module_name
             py_test_lib.add_result(RESULT_FILE, result)
 
-            if args.FAILURES_PRINTED > 0 and failures_count < args.FAILURES_PRINTED:
+            if args.FAILURES_PRINTED > 0 and failure_count < args.FAILURES_PRINTED:
                 # print failed test cases for debug
                 test_cases = elem.findall('.//TestCase')
                 for test_case in test_cases:
@@ -161,15 +161,15 @@ def result_parser(xml_file, result_format):
                                                         failure.get('message'))
 
                         logger.info('%s %s' % (test_name, failure_msg.strip()))
-                        failures_count = failures_count + 1
-                        if failures_count > args.FAILURES_PRINTED:
+                        failure_count += 1
+                        if failure_count > args.FAILURES_PRINTED:
                             logger.info('There are more than %d test cases '
                                         'failed, the output for the rest '
                                         'failed test cases will be '
                                         'skipped.' % (args.FAILURES_PRINTED))
                             #break the for loop of failed_tests
                             break
-                    if failures_count > args.FAILURES_PRINTED:
+                    if failure_count > args.FAILURES_PRINTED:
                         #break the for loop of test_cases
                         break
 
@@ -205,6 +205,21 @@ class RetryCheck:
     def should_continue(self):
         return (self.current_retry < self.total_max_retries
             and self.current_unchanged < self.retries_if_unchanged)
+
+class ResultSummary:
+    def __init__(self, failure_count, modules_completed, modules_total):
+        self.failure_count = failure_count
+        self.modules_completed = modules_completed
+        self.modules_total = modules_total
+
+    def was_successful(self):
+        return (self.failure_count == 0
+            and self.modules_completed == self.modules_total)
+
+    def __eq__(self, other):
+        if isinstance(self, other.__class__):
+            return self.__dict__ == other.__dict__
+        return NotImplemented
 
 
 parser = argparse.ArgumentParser()
@@ -396,18 +411,24 @@ while child.isalive():
             logger.error('Unexpected TradeFed output. Could not find expected results line for the \
                 current TradeFed session (%s)' % str(tradefed_session_id))
             sys.exit(1)
-        # Failure count is expected in the third column, see results_heading_re
-        failures_count = int(re.split(r'\s+', output_lines_match.group())[2])
-        retry_check.post_result(failures_count)
-        logger.info('Finished TradeFed session %s with %s failures.'
-            % (tradefed_session_id, str(failures_count)))
+        # Expected column contents: see results_heading_re
+        result_line_columns = re.split(r'\s+', output_lines_match.group())
+        pass_count = result_line_columns[1]
+        failure_count = result_line_columns[2]
+        modules_completed = result_line_columns[3]
+        modules_total = result_line_columns[5]
+        result_summary = ResultSummary(failure_count, modules_completed, modules_total)
+        retry_check.post_result(result_summary)
+        logger.info('Finished TradeFed session %s. %s of %s modules completed with %s passed ' \
+            'tests and %s failures.' % (tradefed_session_id, str(modules_completed),
+                str(modules_total), str(pass_count), str(failure_count)))
     except pexpect.TIMEOUT as e:
         print(e)
-        logger.error('Fetching results summary was unsuccessful. Force killing the child process...')
+        logger.error('Timeout while fetching the result summary. Force killing the child process...')
         child.terminate(force=True)
         break
 
-    if failures_count != 0:
+    if not result_summary.was_successful():
         if args.TEST_RETRY_PARAMS is None:
             logger.debug('NOT retrying TradeFed session as TEST_RETRY_PARAMS is not defined.')
         elif not retry_check.should_continue():
@@ -420,7 +441,7 @@ while child.isalive():
                 tradefed_session_id += 1
             except pexpect.TIMEOUT:
                 print(e)
-                logger.error('Retry start was unsuccessful. Force killing the child process...')
+                logger.error('Timeout while starting a TradeFed retry. Force killing the child process...')
                 child.terminate(force=True)
                 break
             continue
@@ -433,7 +454,7 @@ while child.isalive():
         logger.debug('Child process ended properly.')
     except pexpect.TIMEOUT as e:
         print(e)
-        logger.debug('Unsuccessful clean exit, force killing child process...')
+        logger.debug('Timeout while trying to exit cleanly, force killing child process...')
         child.terminate(force=True)
         break
 
