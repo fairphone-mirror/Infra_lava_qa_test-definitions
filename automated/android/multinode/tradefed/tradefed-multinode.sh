@@ -63,11 +63,11 @@ ANDROID_SERIALS="${ANDROID_SERIALS%,}"
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
     wait_boot_completed "${TIMEOUT}"
-done unset IFS
+done; unset IFS
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
     disable_suspend
-done unset IFS
+done; unset IFS
 
 # wait_homescreen() searches logcat output for
 # 'Displayed com.android.launcher', but the log might be washed away when
@@ -106,7 +106,7 @@ fi
 # try to connect wifi if AP information specified
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
     adb_join_wifi "${AP_SSID}" "${AP_KEY}"
-done unset IFS
+done; unset IFS
 
 # Run tradefed test.
 info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
@@ -117,4 +117,4 @@ info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
     disable_suspend false
-done unset IFS
+done; unset IFS
