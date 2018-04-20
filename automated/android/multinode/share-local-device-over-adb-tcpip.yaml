@@ -25,6 +25,7 @@ params:
 run:
     steps:
         - . ./automated/lib/sh-test-lib
+        - . ./automated/lib/android-test-lib
         - . ./automated/lib/android-multinode-test-lib
         - retVal=0
         - share_local_device_over_adb_tcpip "${ADB_TCPIP_RETRIES}" "${TIMEOUT}" "${ADBPORT}" || retVal=$?
