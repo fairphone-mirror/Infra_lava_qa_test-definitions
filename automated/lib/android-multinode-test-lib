@@ -126,14 +126,15 @@ connect_to_remote_adb_tcpip_devices() {
         fi
     done
 
-    numRemoteDevices="$(echo "${deviceToWorker}" | wc -l)"
+    numRemoteDevices="$(echo "${deviceWorkerMapping}" | wc -l)"
     info_msg "All ${numRemoteDevices} remote devices are connected and online."
 
     info_msg "Now adding devices locally connected via USB."
     connectedDevices="$(adb devices | grep -E '^([:\.a-z0-9]+)\s+device$' | cut -f1)"
+    remoteOnlyMapping="${deviceWorkerMapping}"
     deviceWorkerMapping="${deviceWorkerMapping}\n"
     for device in ${connectedDevices}; do
-        if [ "$(echo ${deviceWorkerMapping} | cut -d';' -f1 | grep -xc "${device}")" -eq 0 ]; then
+        if [ "$(echo ${remoteOnlyMapping} | cut -d';' -f1 | grep -xc "${device}")" -eq 0 ]; then
             deviceWorkerMapping="${deviceWorkerMapping}${device};\n"
             info_msg "Local device: ${device}"
         fi
