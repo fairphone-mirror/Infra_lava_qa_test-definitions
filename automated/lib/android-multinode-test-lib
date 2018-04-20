@@ -5,6 +5,8 @@
 # Compared to a multi-device wait function, this provides the advantage that the
 # serial number of the attached is not needed to be known in advance.
 wait_single_boot_completed() {
+    set +x
+
     [ "$#" -ne 1 ] && error_msg "Usage: wait_single_boot_completed timeout_in_seconds"
     timeout_in_seconds="$1"
 
@@ -23,6 +25,8 @@ wait_single_boot_completed() {
     else
         error_msg "wait_single_boot_completed timed out after ${timeout_in_seconds} seconds."
     fi
+
+    set -x
 }
 
 get_ip_address() {
@@ -45,6 +49,8 @@ get_ip_address() {
 }
 
 wait_single_network_connected() {
+    set +x
+
     [ "$#" -ne 1 ] && error_msg "Usage: wait_single_network_connected timeout_in_seconds"
     timeout_in_seconds="$1"
 
@@ -63,6 +69,8 @@ wait_single_network_connected() {
     else
         error_msg "wait_single_network_connected timed out after ${timeout_in_seconds} seconds"
     fi
+
+    set -x
 }
 
 # Configure adb to accept connections via tcpip and make sure that the device as actually

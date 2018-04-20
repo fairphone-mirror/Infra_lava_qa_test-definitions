@@ -197,9 +197,9 @@ class RetryCheck:
     def post_result(self, value):
         self.current_retry += 1
         if value == self.last_value:
-            self.current_retry += 1
+            self.current_unchanged += 1
         else:
-            self.current_retry = 1
+            self.current_unchanged = 1
             self.last_value = value
 
     def should_continue(self):
