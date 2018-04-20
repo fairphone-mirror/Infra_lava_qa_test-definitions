@@ -207,10 +207,11 @@ class RetryCheck:
             and self.current_unchanged < self.retries_if_unchanged)
 
 class ResultSummary:
-    def __init__(self, failure_count, modules_completed, modules_total):
+    def __init__(self, failure_count, modules_completed, modules_total, timestamp):
         self.failure_count = failure_count
         self.modules_completed = modules_completed
         self.modules_total = modules_total
+        self.timestamp = timestamp
 
     def was_successful(self):
         return (self.failure_count == 0
@@ -330,9 +331,10 @@ fail_to_complete = False
 # Assuming TradeFed is started from a clean environment, the first run will have the id 0
 # Each retry gets a new session id.
 tradefed_session_id = 0
-iteration = 0
+worker_handshake_iteration = 0
+result_summary = None
 while child.isalive():
-    iteration += 1  # see worker side: both roles have to start with the same iteration count (1)
+    worker_handshake_iteration += 1  # see worker side: both roles have to start with the same iteration count (1)
     subprocess.run('echo')
     subprocess.run(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
@@ -342,14 +344,14 @@ while child.isalive():
             logger.info('adb device %s is alive' % device.serial_or_address)
             have_living_devices = True
             # Tell the hosting worker that everything is fine
-            device.worker_handshake('continue', iteration)
+            device.worker_handshake('continue', worker_handshake_iteration)
             continue
 
         logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
 
         # Tell the hosting worker that something is broken
         # This call will only return once the device is up and running again, if possible.
-        device.worker_handshake('reconnect', iteration)
+        device.worker_handshake('reconnect', worker_handshake_iteration)
 
         if device.try_reconnect():
             logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
@@ -417,7 +419,8 @@ while child.isalive():
         failure_count = result_line_columns[2]
         modules_completed = result_line_columns[3]
         modules_total = result_line_columns[5]
-        result_summary = ResultSummary(failure_count, modules_completed, modules_total)
+        timestamp = result_line_columns[6]
+        result_summary = ResultSummary(failure_count, modules_completed, modules_total, timestamp)
         retry_check.post_result(result_summary)
         logger.info('Finished TradeFed session %s. %s of %s modules completed with %s passed ' \
             'tests and %s failures.' % (tradefed_session_id, str(modules_completed),
@@ -458,7 +461,7 @@ while child.isalive():
         child.terminate(force=True)
         break
 
-iteration += 1
+worker_handshake_iteration += 1
 
 if fail_to_complete:
     py_test_lib.add_result(RESULT_FILE, 'tradefed-test-run fail')
@@ -467,13 +470,15 @@ else:
 
 logger.info('Tradefed test finished')
 for device in devices:
-    device.worker_handshake('release', iteration)
+    device.worker_handshake('release', worker_handshake_iteration)
     device.disconnect()
 
 tradefed_stdout.close()
 
 # Locate and parse test result.
-result_dir = '%s/results' % args.TEST_PATH
+# Print only a summary of the last retry, if applicable.
+result_subdir = '' if result_summary is None else result_summary.timestamp
+result_dir = os.path.join(args.TEST_PATH, 'results', result_subdir)
 test_result = 'test_result.xml'
 if os.path.exists(result_dir) and os.path.isdir(result_dir):
     for root, dirs, files in os.walk(result_dir):
