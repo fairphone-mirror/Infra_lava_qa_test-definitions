@@ -62,11 +62,11 @@ ANDROID_SERIALS="${ANDROID_SERIALS%,}"
 
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
-    ANDROID_SERIAL=${ANDROID_SERIAL} wait_boot_completed "${TIMEOUT}"
+    export ANDROID_SERIAL; wait_boot_completed "${TIMEOUT}"
 done; unset IFS
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
-    ANDROID_SERIAL=${ANDROID_SERIAL} disable_suspend
+    export ANDROID_SERIAL; disable_suspend
 done; unset IFS
 
 # wait_homescreen() searches logcat output for
@@ -105,7 +105,7 @@ fi
 
 # try to connect wifi if AP information specified
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
-    ANDROID_SERIAL=${ANDROID_SERIAL} adb_join_wifi "${AP_SSID}" "${AP_KEY}"
+    export ANDROID_SERIAL; adb_join_wifi "${AP_SSID}" "${AP_KEY}"
 done; unset IFS
 
 # Run tradefed test.
@@ -116,5 +116,5 @@ info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
     -m "${DEVICE_WORKER_MAPPING_FILE}"
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
-    ANDROID_SERIAL=${ANDROID_SERIAL} disable_suspend false
+    export ANDROID_SERIAL; disable_suspend false
 done; unset IFS
