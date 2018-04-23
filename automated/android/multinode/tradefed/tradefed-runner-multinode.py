@@ -16,7 +16,6 @@ import time
 sys.path.insert(0, '../../../lib/')
 import py_test_lib  # nopep8
 
-
 OUTPUT = '%s/output' % os.getcwd()
 RESULT_FILE = '%s/result.txt' % OUTPUT
 TRADEFED_STDOUT = '%s/tradefed-stdout.txt' % OUTPUT
@@ -25,12 +24,48 @@ AGGREGATED = 'aggregated'
 ATOMIC = 'atomic'
 
 class Device:
+    tcpip_device_re = re.compile("^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$")
+    EXEC_IN_LAVA = shutil.which('lava-send') is not None
+
     def __init__(self, serial_or_address, worker_job_id=None):
         self.serial_or_address = serial_or_address
+        self.is_tcpip_device = bool(Device.tcpip_device_re.match(self.serial_or_address))
         self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
         self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
         self.worker_job_id = worker_job_id
         self.worker_handshake_iteration = 1
+
+    def ensure_available(self, logger, timeout=30):
+        """
+        High level function that encapsulates all logic for ensuring that a device is accessible.
+        Returns a boolean indicating if this function succeeded. This function will only return once
+        the device is available or no other options for reestablishing a connection are known.
+
+        Keyword arguments:
+        tradefed_pexpect -- pexpect spawnu object that allows to communicate with TradeFed
+        logger -- logging.getLogger() object to paste some debug information
+        """
+        if self.check_available(timeout=timeout):
+            logger.info('adb device %s is alive' % self.serial_or_address)
+            # Tell the hosting worker that everything is fine
+            self.worker_handshake('continue')
+            return True
+
+        logger.debug('adb connection to %s lost! Trying to reconnect...' % self.serial_or_address)
+
+        # Tell the hosting worker that something is broken
+        # This call will only return once the device is up and running again, if possible.
+        self.worker_handshake('reconnect')
+
+        if self.try_reconnect():
+            logger.debug('Successfully reconnected to %s!' % self.serial_or_address)
+            return True
+
+        logger.warning('adb connection to %s lost and reconnect failed!' % self.serial_or_address)
+
+        # TODO should check if TradeFed detected the device.
+
+        return False
 
     def check_available(self, timeout=30):
         return subprocess.run([
@@ -39,10 +74,14 @@ class Device:
             'echo', '%s:' % self.serial_or_address, 'OK']).returncode == 0
 
     def try_reconnect(self, reconnectTimeout=60):
-        if self.worker_job_id is None:
+        # NOTE: When running inside LAVA, self.is_tcpip_device == (self.worker_job_id is not None).
+        # However, when running this script directly, there is no such thing as a remote worker ID,
+        # and reconnect attempts to remote devices may still be useful.
+        if self.is_tcpip_device is None:
             return False
         # adb may not yet have realized that the connection is broken
         subprocess.run(['adb', 'disconnect', self.serial_or_address])
+        time.sleep(5) # adb connect ~often~ fails when called ~directly~ after disconnect.
 
         if not subprocess.run(['timeout', str(reconnectTimeout), 'adb', 'connect',
             self.serial_or_address]):
@@ -55,21 +94,22 @@ class Device:
             stdout=self.tradefed_logcat_out)
         return True
 
-    def disconnect(self):
+    def release(self):
         self.tradefed_logcat.kill()
         self.tradefed_logcat_out.close()
-
-    def release(self):
-        self.disconnect()
         self.worker_handshake('release')
 
-    # This function implements the counterpart of wait-and-keep-local-device-accessible.yaml
     def worker_handshake(self, command):
-        if self.worker_job_id is None: # nothing to do for local devices
+        """
+        This function implements the counterpart of wait-and-keep-local-device-accessible.yaml
+        It is basically a no-op when running outside LAVA.
+        """
+        if (self.worker_job_id is None      # Nothing to do for local devices,
+            or not Device.EXEC_IN_LAVA):    # and nothing to do when not called by LAVA.
             self.worker_handshake_iteration += 1
             return True
 
-        # All commands accept release are followed by a lava-send from the worker side.
+        # All commands except release are followed by a lava-send from the worker side.
         wait_for_acc = (command != 'release')
 
         subprocess.run(['lava-send',
@@ -213,9 +253,9 @@ class RetryCheck:
 
 class ResultSummary:
     def __init__(self, failure_count, modules_completed, modules_total, timestamp):
-        self.failure_count = failure_count
-        self.modules_completed = modules_completed
-        self.modules_total = modules_total
+        self.failure_count = int(failure_count)
+        self.modules_completed = int(modules_completed)
+        self.modules_total = int(modules_total)
         self.timestamp = timestamp
 
     def was_successful(self):
@@ -297,7 +337,7 @@ for device in devices:
 
 def release_all_devices():
     for device in devices:
-        device.disconnect()
+        device.release()
 
 def cleanup_and_exit(exit_code = 0):
     release_all_devices()
@@ -326,10 +366,11 @@ if command is None:
 device_detected_re = re.compile(r'DeviceManager: Detected new device ')
 device_detected_search_re = re.compile(r'DeviceManager: Detected new device .*$', flags = re.M)
 tradefed_start_retry_count = 5
+all_devices_names = set(device.serial_or_address for device in devices)
 for tradefed_start_retry in range(tradefed_start_retry_count):
     child = pexpect.spawnu(command, logfile=tradefed_stdout)
     try:
-        devices_to_detect = set(device.serial_or_address for device in devices)
+        devices_to_detect = all_devices_names.copy()
         while devices_to_detect:
             # Find and parse output lines following this pattern:
             # 04-23 12:30:33 I/DeviceManager: Detected new device serial_or_address
@@ -343,18 +384,17 @@ for tradefed_start_retry in range(tradefed_start_retry_count):
                 try:
                     devices_to_detect.remove(match)
                 except KeyError:
-                    logger.debug('Unexpected device detected: %s' % match)
+                    if not match in all_devices_names:
+                        logger.debug('Unexpected device detected: %s' % match)
 
     except (pexpect.TIMEOUT, pexpect.EOF):
         logger.warning('TradeFed did not detect all devices. Checking device availability and restarting TradeFed...')
         child.terminate(force=True)
         missing_devices = [ device for device in devices if device.serial_or_address in devices_to_detect ]
         for device in missing_devices:
-            if device.check_available(timeout=30):
-                logger.info('adb device %s is alive' % device.serial_or_address)
-            else:
-                logger.error('adb device %s is not available and reconnect on startup is not '
-                    'implemented. Aborting.' % device.serial_or_address)
+            if not device.ensure_available(logger=logger):
+                logger.error('adb device %s is not available and reconnection attempts failed. '
+                    'Aborting.' % device.serial_or_address)
                 cleanup_and_exit(1)
 
 if devices_to_detect:
@@ -390,39 +430,26 @@ while child.isalive():
     logger.info('Checking adb connectivity...')
     living_devices = []
     for device in devices:
-        if device.check_available(timeout=30):
-            logger.info('adb device %s is alive' % device.serial_or_address)
+        if device.ensure_available(logger=logger, timeout=30):
             living_devices.append(device)
-            # Tell the hosting worker that everything is fine
-            device.worker_handshake('continue')
             continue
-
-        logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
-
-        # Tell the hosting worker that something is broken
-        # This call will only return once the device is up and running again, if possible.
-        device.worker_handshake('reconnect')
-
-        if device.try_reconnect():
-            logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
-        else:
-            logger.warning('adb connection to %s lost and reconnect failed! Trying to continue with remaining devices' % device.serial_or_address)
-
         logger.debug('Dumping state of adb/usb devices.')
-        child.sendline('d l')
-        subprocess.run(['sh', '-c', '. ../../../lib/sh-test-lib && . ../../../lib/android-test-lib && adb_debug_info'])
+        child.sendline('dump logs')
+        subprocess.run(['sh', '-c', '. ../../../lib/sh-test-lib && . ../../../lib/android-test-lib '
+            '&& adb_debug_info'])
         logger.debug('"adb devices" output')
         subprocess.run(['adb', 'devices'])
 
     if not living_devices:
-        logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
+        logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating '
+            'tradefed shell test as adb connection is lost!')
         time.sleep(300)
         child.terminate(force=True)
         result = 'check-adb-connectivity fail'
         py_test_lib.add_result(RESULT_FILE, result)
         break
 
-    print("Currently available devices: %s" %
+    logger.info("Currently available devices: %s" %
         [device.serial_or_address for device in living_devices ])
 
     # Check if all tests finished every minute.
