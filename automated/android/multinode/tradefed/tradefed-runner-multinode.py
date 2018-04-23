@@ -32,10 +32,10 @@ class Device:
         self.worker_job_id = worker_job_id
 
     def check_available(self, timeout=30):
-        return bool(subprocess.run([
+        return subprocess.run([
             'timeout', str(timeout),
             'adb', '-s', self.serial_or_address, 'shell',
-            'echo', '%s:' % self.serial_or_address, 'OK']))
+            'echo', '%s:' % self.serial_or_address, 'OK']).returncode == 0
 
     def try_reconnect(self, reconnectTimeout=60):
         if self.worker_job_id is None:
