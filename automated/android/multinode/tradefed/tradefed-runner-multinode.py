@@ -322,12 +322,15 @@ for tradefed_start_retry in range(tradefed_start_retry_count):
             # 04-23 12:30:33 I/DeviceManager: Detected new device serial_or_address
             child.expect(device_detected_re, timeout=30)
             output_lines = subprocess.check_output(['tail', TRADEFED_STDOUT]).decode("utf-8")
-            matches = [ match[1] for match in
+            matches = [ match[1].strip() for match in
                 (device_detected_re.split(line_match)
                     for line_match in device_detected_search_re.findall(output_lines))
                 if len(match) == 2 and match[1] ]
             for match in matches:
-                devices_to_detect.remove(match)
+                try:
+                    devices_to_detect.remove(match)
+                except KeyError:
+                    logger.debug('Unexpected device detected: %s' % match)
 
     except (pexpect.TIMEOUT, pexpect.EOF):
         logger.warning('TradeFed did not detect all devices. Checking device availability and restarting TradeFed...')
