@@ -30,6 +30,7 @@ class Device:
         self.tradefed_logcat_out = open(TRADEFED_LOGCAT % serial_or_address, 'w')
         self.tradefed_logcat = subprocess.Popen(['adb', '-s', serial_or_address, 'logcat'], stdout=self.tradefed_logcat_out)
         self.worker_job_id = worker_job_id
+        self.worker_handshake_iteration = 1
 
     def check_available(self, timeout=30):
         return subprocess.run([
@@ -58,23 +59,27 @@ class Device:
         self.tradefed_logcat.kill()
         self.tradefed_logcat_out.close()
 
+    def release(self):
+        self.disconnect()
+        self.worker_handshake('release')
+
     # This function implements the counterpart of wait-and-keep-local-device-accessible.yaml
-    # Note that each single value of iteration, starting with 1, must be used, until eventually
-    # releasing the device.
-    def worker_handshake(self, command, iteration):
+    def worker_handshake(self, command):
         if self.worker_job_id is None: # nothing to do for local devices
+            self.worker_handshake_iteration += 1
             return True
 
         # All commands accept release are followed by a lava-send from the worker side.
         wait_for_acc = (command != 'release')
 
         subprocess.run(['lava-send',
-                'master-sync-%s-%s' % (self.worker_job_id, str(iteration)),
+                'master-sync-%s-%s' % (self.worker_job_id, str(self.worker_handshake_iteration)),
                 'command=%s' % command])
         if wait_for_acc:
             subprocess.run(['lava-wait',
-                    "worker-sync-%s-%s" % (self.worker_job_id, str(iteration))])
+                    "worker-sync-%s-%s" % (self.worker_job_id, str(self.worker_handshake_iteration))])
             # TODO could check result variable from MultiNode cache
+        self.worker_handshake_iteration += 1
         return True
 
 def result_parser(xml_file, result_format):
@@ -108,7 +113,7 @@ def result_parser(xml_file, result_format):
     except ET.ParseError as e:
         logger.error('xml.etree.ElementTree.ParseError: %s' % e)
         logger.info('Please Check %s manually' % xml_file)
-        sys.exit(1)
+        cleanup_and_exit(1)
     logger.info('Test modules in %s: %s'
                 % (xml_file, str(len(root.findall('Module')))))
     failure_count = 0
@@ -290,6 +295,14 @@ for device in devices:
     else:
         logger.info("%s (remote worker job id: %s)" % (device.serial_or_address, device.worker_job_id))
 
+def release_all_devices():
+    for device in devices:
+        device.disconnect()
+
+def cleanup_and_exit(exit_code = 0)
+    release_all_devices()
+    sys.exit(exit_code)
+
 
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
 
@@ -308,7 +321,7 @@ if args.TEST_PATH == "android-cts":
 
 if command is None:
     logger.error("Not supported path: %s" % args.TEST_PATH)
-    sys.exit(1)
+    cleanup_and_exit(1)
 
 device_detected_re = re.compile(r'DeviceManager: Detected new device ')
 device_detected_search_re = re.compile(r'DeviceManager: Detected new device .*$', flags = re.M)
@@ -342,12 +355,12 @@ for tradefed_start_retry in range(tradefed_start_retry_count):
             else:
                 logger.error('adb device %s is not available and reconnect on startup is not '
                     'implemented. Aborting.' % device.serial_or_address)
-                sys.exit(1)
+                cleanup_and_exit(1)
 
 if devices_to_detect:
     logger.error('TradeFed did not detect all available devices after %s retries. Aborting.'
         % tradefed_start_retry_count)
-    sys.exit(1)
+    cleanup_and_exit(1)
 
 logger.info('Starting TradeFed shell test.')
 try:
@@ -370,10 +383,8 @@ fail_to_complete = False
 # Assuming TradeFed is started from a clean environment, the first run will have the id 0
 # Each retry gets a new session id.
 tradefed_session_id = 0
-worker_handshake_iteration = 0
 result_summary = None
 while child.isalive():
-    worker_handshake_iteration += 1  # see worker side: both roles have to start with the same iteration count (1)
     subprocess.run('echo')
     subprocess.run(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
@@ -383,14 +394,14 @@ while child.isalive():
             logger.info('adb device %s is alive' % device.serial_or_address)
             living_devices.append(device)
             # Tell the hosting worker that everything is fine
-            device.worker_handshake('continue', worker_handshake_iteration)
+            device.worker_handshake('continue')
             continue
 
         logger.debug('adb connection to %s lost! Trying to reconnect...' % device.serial_or_address)
 
         # Tell the hosting worker that something is broken
         # This call will only return once the device is up and running again, if possible.
-        device.worker_handshake('reconnect', worker_handshake_iteration)
+        device.worker_handshake('reconnect')
 
         if device.try_reconnect():
             logger.debug('Successfully reconnected to %s!' % device.serial_or_address)
@@ -454,7 +465,7 @@ while child.isalive():
         if output_lines_match is None:
             logger.error('Unexpected TradeFed output. Could not find expected results line for the \
                 current TradeFed session (%s)' % str(tradefed_session_id))
-            sys.exit(1)
+            cleanup_and_exit(1)
         # Expected column contents: see results_heading_re
         result_line_columns = re.split(r'\s+', output_lines_match.group())
         pass_count = result_line_columns[1]
@@ -503,8 +514,6 @@ while child.isalive():
         child.terminate(force=True)
         break
 
-worker_handshake_iteration += 1
-
 if fail_to_complete:
     py_test_lib.add_result(RESULT_FILE, 'tradefed-test-run fail')
 else:
@@ -512,8 +521,7 @@ else:
 
 logger.info('Tradefed test finished')
 for device in devices:
-    device.worker_handshake('release', worker_handshake_iteration)
-    device.disconnect()
+    device.release()
 
 tradefed_stdout.close()
 
