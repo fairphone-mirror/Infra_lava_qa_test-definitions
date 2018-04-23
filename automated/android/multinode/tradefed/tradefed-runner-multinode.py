@@ -294,7 +294,7 @@ for device in devices:
 tradefed_stdout = open(TRADEFED_STDOUT, 'w')
 
 logger.info('Test params: %s' % args.TEST_PARAMS)
-logger.info('Starting tradefed shell test...')
+logger.info('Starting TradeFed shell and waiting for device detection...')
 
 command = None
 prompt = None
@@ -310,7 +310,43 @@ if command is None:
     logger.error("Not supported path: %s" % args.TEST_PATH)
     sys.exit(1)
 
-child = pexpect.spawnu(command, logfile=tradefed_stdout)
+device_detected_re = re.compile(r'DeviceManager: Detected new device ')
+device_detected_search_re = re.compile(r'DeviceManager: Detected new device .*$', flags = re.M)
+tradefed_start_retry_count = 5
+for tradefed_start_retry in range(tradefed_start_retry_count):
+    child = pexpect.spawnu(command, logfile=tradefed_stdout)
+    try:
+        devices_to_detect = set(device.serial_or_address for device in devices)
+        while devices_to_detect:
+            # Find and parse output lines following this pattern:
+            # 04-23 12:30:33 I/DeviceManager: Detected new device serial_or_address
+            child.expect(device_detected_re, timeout=30)
+            output_lines = subprocess.check_output(['tail', TRADEFED_STDOUT]).decode("utf-8")
+            matches = [ match[1] for match in
+                (device_detected_re.split(line_match)
+                    for line_match in device_detected_search_re.findall(output_lines))
+                if len(match) == 2 and match[1] ]
+            for match in matches:
+                devices_to_detect.remove(match)
+
+    except (pexpect.TIMEOUT, pexpect.EOF):
+        logger.warning('TradeFed did not detect all devices. Checking device availability and restarting TradeFed...')
+        child.terminate(force=True)
+        missing_devices = [ device for device in devices if device.serial_or_address in devices_to_detect ]
+        for device in missing_devices:
+            if device.check_available(timeout=30):
+                logger.info('adb device %s is alive' % device.serial_or_address)
+            else:
+                logger.error('adb device %s is not available and reconnect on startup is not '
+                    'implemented. Aborting.' % device.serial_or_address)
+                sys.exit(1)
+
+if devices_to_detect:
+    logger.error('TradeFed did not detect all available devices after %s retries. Aborting.'
+        % tradefed_start_retry_count)
+    sys.exit(1)
+
+logger.info('Starting TradeFed shell test.')
 try:
     child.expect(prompt, timeout=60)
     child.sendline(args.TEST_PARAMS)
