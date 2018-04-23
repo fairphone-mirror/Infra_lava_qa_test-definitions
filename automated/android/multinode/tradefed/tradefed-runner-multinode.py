@@ -338,11 +338,11 @@ while child.isalive():
     subprocess.run('echo')
     subprocess.run(['echo', '--- line break ---'])
     logger.info('Checking adb connectivity...')
-    have_living_devices = False
+    living_devices = []
     for device in devices:
         if device.check_available(timeout=30):
             logger.info('adb device %s is alive' % device.serial_or_address)
-            have_living_devices = True
+            living_devices.append(device)
             # Tell the hosting worker that everything is fine
             device.worker_handshake('continue', worker_handshake_iteration)
             continue
@@ -364,13 +364,16 @@ while child.isalive():
         logger.debug('"adb devices" output')
         subprocess.run(['adb', 'devices'])
 
-    if not have_living_devices:
+    if not living_devices:
         logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating tradefed shell test as adb connection is lost!')
         time.sleep(300)
         child.terminate(force=True)
         result = 'check-adb-connectivity fail'
         py_test_lib.add_result(RESULT_FILE, result)
         break
+
+    print("Currently available devices: %s" %
+        [device.serial_or_address for device in living_devices ])
 
     # Check if all tests finished every minute.
     m = child.expect(['ResultReporter: Full Result:',
