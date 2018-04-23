@@ -299,7 +299,7 @@ def release_all_devices():
     for device in devices:
         device.disconnect()
 
-def cleanup_and_exit(exit_code = 0)
+def cleanup_and_exit(exit_code = 0):
     release_all_devices()
     sys.exit(exit_code)
 
