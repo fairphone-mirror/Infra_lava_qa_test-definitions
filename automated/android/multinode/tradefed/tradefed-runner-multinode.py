@@ -466,14 +466,12 @@ while child.isalive():
         subprocess.run(['tail', TRADEFED_STDOUT])
         continue
 
-    # Mark test run as fail when a module or the whole run failed to complete.
-    # TODO check in which cases this occurs and consider restarting/rerunning.
+    # A module or test run failed to complete. This is a case for TradeFed retry
     if m == 1:
         fail_to_complete = True
-        logger.error('TradeFed reported failure to complete. Aborting...')
-        break
+        logger.warning('TradeFed reported failure to complete.')
 
-    assert m == 0
+    assert m == 0 or m == 1
 
     # All tests finished. Check if rerunning is necessary/sensible.
     # Once all tests and reruns finished, exit from TradeFed shell to throw EOF,
@@ -511,7 +509,10 @@ while child.isalive():
         child.terminate(force=True)
         break
 
-    if not result_summary.was_successful():
+    # Retry if necessary and applicable.
+    # NOTE: both checks here should be equivalent, but checking both of them might make the TradeFed
+    # output parsing more reliable.
+    if not result_summary.was_successful() or fail_to_complete:
         if args.TEST_RETRY_PARAMS is None:
             logger.debug('NOT retrying TradeFed session as TEST_RETRY_PARAMS is not defined.')
         elif not retry_check.should_continue():
@@ -522,6 +523,7 @@ while child.isalive():
                 child.expect(prompt, timeout=60)
                 child.sendline('%s --retry %s' % (args.TEST_RETRY_PARAMS, str(tradefed_session_id)))
                 tradefed_session_id += 1
+                fail_to_complete = False # Reset as we have a new chance to complete.
             except pexpect.TIMEOUT:
                 print(e)
                 logger.error('Timeout while starting a TradeFed retry. Force killing the child process...')
