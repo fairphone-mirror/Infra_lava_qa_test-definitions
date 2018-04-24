@@ -4,6 +4,7 @@
 # accessible. This includes assumes that the device has a network address. Guards around `adb tcpip`
 # and test connections setups using `adb connect` guarantee so some degree that the device will be
 # reachable after this call.
+# Output: variable dutAddress set to ipAddress:adb_port
 open_adb_tcpip_on_local_device() {
     [ "$#" -lt 2 -o "$#" -gt 3 ] && \
         error_msg "Usage: open_adb_tcpip_on_local_device adb_tcpip_retries timeout_in_seconds [adb_port]"
@@ -26,7 +27,7 @@ open_adb_tcpip_on_local_device() {
         error_msg "Device has no ip address (network not connected?)"
         exit 1
     fi
-    local dutAddress="${ipAddress}:${adb_port}"
+    dutAddress="${ipAddress}:${adb_port}"
 
     # adb tcpip may fail with different reasons
     # (e.g., "error: protocol fault (couldn't read status): Connection reset by peer").

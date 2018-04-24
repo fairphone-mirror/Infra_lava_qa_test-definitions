@@ -30,7 +30,6 @@ run:
             reconnectDevice() {
               wait_boot_completed "${BOOT_TIMEOUT}"
               wait_network_connected "${NETWORK_TIMEOUT}"
-              dutAddress="${ipAddress}:${ADBPORT}"
               open_adb_tcpip_on_local_device "${ADB_TCPIP_RETRIES}" "${ADB_CONNECT_TEST_TIMEOUT}" "${ADBPORT}"
             }
         - iteration=1
