@@ -77,14 +77,14 @@ class Device:
         # NOTE: When running inside LAVA, self.is_tcpip_device == (self.worker_job_id is not None).
         # However, when running this script directly, there is no such thing as a remote worker ID,
         # and reconnect attempts to remote devices may still be useful.
-        if self.is_tcpip_device is None:
+        if not self.is_tcpip_device:
             return False
         # adb may not yet have realized that the connection is broken
         subprocess.run(['adb', 'disconnect', self.serial_or_address])
         time.sleep(5) # adb connect ~often~ fails when called ~directly~ after disconnect.
 
-        if not subprocess.run(['timeout', str(reconnectTimeout), 'adb', 'connect',
-            self.serial_or_address]):
+        if subprocess.run(['timeout', str(reconnectTimeout), 'adb', 'connect',
+            self.serial_or_address]).returncode != 0:
             return False
         if not self.check_available():
             return False
@@ -469,9 +469,11 @@ while child.isalive():
     # A module or test run failed to complete. This is a case for TradeFed retry
     if m == 1:
         fail_to_complete = True
-        logger.warning('TradeFed reported failure to complete.')
+        logger.warning('TradeFed reported failure to complete a module.')
+        # TradeFed didn't report completion yet, so keep going.
+        continue
 
-    assert m == 0 or m == 1
+    assert m == 0
 
     # All tests finished. Check if rerunning is necessary/sensible.
     # Once all tests and reruns finished, exit from TradeFed shell to throw EOF,
