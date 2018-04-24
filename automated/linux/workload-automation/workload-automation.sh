@@ -3,22 +3,23 @@
 
 TEST_DIR=$(dirname "$(realpath "$0")")
 OUTPUT="${TEST_DIR}/output"
-RESULT_FILE="${OUTPUT}/result.txt"
-export RESULT_FILE
 SKIP_INSTALL="false"
 
 WA_TAG="master"
+WA_GIT_REPO="https://github.com/ARM-software/workload-automation"
 WA_TEMPLATES_REPO="https://git.linaro.org/qa/wa2-lava.git"
 TEMPLATES_BRANCH="wa-templates"
 CONFIG="config/generic-linux-localhost.py"
 AGENDA="agenda/linux-dhrystone.yaml"
+DEVLIB_REPO="https://github.com/ARM-software/devlib.git"
+DEVLIB_TAG="master"
 
 usage() {
-    echo "Usage: $0 [-s <true|false>] [-t <wa_tag>] [-r <wa_templates_repo>] [-T <templates_branch>] [-c <config>] [-a <agenda>]" 1>&2
+    echo "Usage: $0 [-s <true|false>] [-t <wa_tag>] [-r <wa_templates_repo>] [-T <templates_branch>] [-c <config>] [-a <agenda>] [-o <output_dir> ] [-R <wa_git_repository>] [-d <devlib_repo>] [-D <devlib_tag>]" 1>&2
     exit 1
 }
 
-while getopts ":s:t:r:T:c:a:" opt; do
+while getopts ":s:t:r:T:c:a:o:R:D:d:" opt; do
     case "${opt}" in
         s) SKIP_INSTALL="${OPTARG}" ;;
         t) WA_TAG="${OPTARG}" ;;
@@ -26,6 +27,10 @@ while getopts ":s:t:r:T:c:a:" opt; do
         T) TEMPLATES_BRANCH="${OPTARG}" ;;
         c) CONFIG="${OPTARG}" ;;
         a) AGENDA="${OPTARG}" ;;
+        R) WA_GIT_REPO="${OPTARG}" ;;
+        o) NEW_OUTPUT="${OPTARG}" ;;
+        D) DEVLIB_TAG="${OPTARG}" ;;
+        d) DEVLIB_REPO="${OPTARG}" ;;
         *) usage ;;
     esac
 done
@@ -34,7 +39,12 @@ done
 
 ! check_root && error_msg "Please run this test as root."
 cd "${TEST_DIR}"
+if [ ! -z "${NEW_OUTPUT}" ]; then
+    OUTPUT="${NEW_OUTPUT}"
+fi
 create_out_dir "${OUTPUT}"
+RESULT_FILE="${OUTPUT}/result.txt"
+export RESULT_FILE
 
 if [ "${SKIP_INSTALL}" = "true" ] || [ "${SKIP_INSTALL}" = "True" ]; then
     info_msg "WA installation skipped"
@@ -44,9 +54,17 @@ else
     pip install --upgrade --quiet pip && hash -r
     pip install --upgrade --quiet setuptools
     pip install --quiet pexpect pyserial pyyaml docutils python-dateutil
+    info_msg "Installing devlib..."
+    rm -rf devlib
+    git clone "${DEVLIB_REPO}" devlib
+    (
+    cd devlib
+    git checkout "${DEVLIB_TAG}"
+    )
+    pip2 install --quiet ./devlib
     info_msg "Installing workload-automation..."
     rm -rf workload-automation
-    git clone https://github.com/ARM-software/workload-automation
+    git clone "${WA_GIT_REPO}" workload-automation
     (
     cd workload-automation
     git checkout "${WA_TAG}"

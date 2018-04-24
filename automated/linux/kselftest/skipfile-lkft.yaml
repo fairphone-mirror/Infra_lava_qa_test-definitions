@@ -210,6 +210,7 @@ skiplist:
       - 4.9
       - 4.14
       - 4.15
+      - 4.16
     tests:
       - test_align
       - test_verifier
@@ -223,7 +224,20 @@ skiplist:
       - qemu_arm64
       - qemu_arm
       - dragonboard-410c
+      - juno-r2
     branches: all
+    tests:
+      - step_after_suspend_test
+
+  - reason: >
+      LKFT: 4.9 and 4.4: x86: breakpoint step_after_suspend_tests
+    url: https://bugs.linaro.org/show_bug.cgi?id=3739
+    environments: all
+    boards:
+      - x86
+    branches:
+      - 4.4
+      - 4.9
     tests:
       - step_after_suspend_test
 
@@ -246,7 +260,9 @@ skiplist:
     boards:
       - x15
       - qemu_arm
-    branches: 4.15
+    branches:
+      - 4.15
+      - 4.16
     tests:
       - bitmap.sh
 
@@ -391,6 +407,9 @@ skiplist:
     boards:
       - dragonboard-410c
       - x15
+      - qemu_x86_64
+      - qemu_arm64
+      - qemu_arm
     branches: all
     tests:
       - rtctest
@@ -457,6 +476,7 @@ skiplist:
     branches:
       - 4.14
       - 4.15
+      - 4.16
       - mainline
     tests:
       - test_libbpf.sh
@@ -490,6 +510,7 @@ skiplist:
       - qemu_x86_64
     branches:
       - 4.15
+      - 4.16
       - mainline
     tests:
       - printf.sh
