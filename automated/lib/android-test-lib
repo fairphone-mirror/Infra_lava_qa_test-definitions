@@ -72,10 +72,10 @@ adb_root() {
 
 wait_boot_completed() {
     [ "$#" -ne 1 ] && error_msg "Usage: wait_for_boot_completed timeout_in_seconds"
-    timeout="$1"
-    end=$(( $(date +%s) + timeout ))
+    local timeout="$1"
+    local end=$(( $(date +%s) + timeout ))
 
-    boot_completed=false
+    local boot_completed=false
     while [ "$(date +%s)" -lt "$end" ]; do
         if adb shell getprop sys.boot_completed | grep "1"; then
             boot_completed=true
@@ -92,11 +92,12 @@ wait_boot_completed() {
     fi
 }
 
+# Print the IP address to std out or nothing, if the operation failed.
 get_ip_address() {
     [ "$#" -ne 1 ] && error_msg "Usage: get_ip_address timeout_in_seconds"
-    timeout_in_seconds="$1"
+    local timeout_in_seconds="$1"
 
-    retVal=0
+    local retVal=0
     # NOTE: The regex grep at the end filters adb debug messages and unwanted output of the ip
     # command on Android 6 that does not apply the "scope global up" filter.
     timeout "${timeout_in_seconds}" adb shell \
@@ -107,14 +108,17 @@ get_ip_address() {
 
 wait_network_connected() {
     [ "$#" -ne 1 ] && error_msg "Usage: wait_network_connected timeout_in_seconds"
-    timeout_in_seconds="$1"
+    local timeout_in_seconds="$1"
 
     info_msg "Waiting ${timeout_in_seconds} seconds for the device to get an IP address."
 
-    has_ip_address=false
-    end=$(( $(date +%s) + timeout_in_seconds ))
+    local has_ip_address=false
+    local end=$(( $(date +%s) + timeout_in_seconds ))
+
     while [ "$(date +%s)" -lt "$end" ]; do
-        if [ "$(get_ip_address "${timeout_in_seconds}")" ]; then
+        # make variable ipAddress available as result of this function
+        ipAddress="$(get_ip_address "${timeout_in_seconds}")"
+        if [ "${ipAddress}" ]; then
             has_ip_address=true
             break
         fi
@@ -143,9 +147,9 @@ wait_homescreen() {
         fi
     fi
 
-    timeout="$1"
-    end=$(( $(date +%s) + timeout ))
-    homescreen_displayed=false
+    local timeout="$1"
+    local end=$(( $(date +%s) + timeout ))
+    local homescreen_displayed=false
     while [ "$(date +%s)" -lt "$end" ]; do
         if adb logcat -sd ActivityManager:I | grep "Displayed com.android.launcher"; then
             homescreen_displayed=true
@@ -165,7 +169,7 @@ wait_homescreen() {
 detect_abi() {
     # "| tr -d '\r'" is needed here, refer to the below issue.
     # https://code.google.com/p/android/issues/detail?id=2482
-    abi="$(adb shell uname -m | tr -d '\r')"
+    local abi="$(adb shell uname -m | tr -d '\r')"
     case $abi in
       armv7|armv7l|armv7el|armv7lh) abi="armeabi" ;;
       arm64|armv8|arm64-v8a|aarch64) abi="arm64" ;;
@@ -180,8 +184,8 @@ detect_abi() {
 # permission granted, like '/data/local/tmp', and run it from there.
 install() {
     [ "$#" -ne 1 ] && error_msg "Usage: install <file_path>"
-    file_path="$1"
-    file_name="$(basename "${file_path}")"
+    local file_path="$1"
+    local file_name="$(basename "${file_path}")"
 
     if adb shell mount | grep system | grep -q ro; then
         # Remounts the /system partition on the device read-write
@@ -199,8 +203,8 @@ install() {
 
 adb_push() {
     [ "$#" -ne 2 ] && error_msg "Usage: adb_push <local> <remote>"
-    local="$1"
-    remote="$2"
+    local local="$1"
+    local remote="$2"
 
     adb shell mkdir -p "${remote}"
     info_msg "Pushing ${local} to devcie ${ANDROID_SERIAL}"
@@ -215,20 +219,20 @@ adb_push() {
 }
 
 adb_pull() {
-    [ "$#" -ne 2 ] && error_msg "Usage: adb_pull <remote> <local>"
-    remote="$1"
-    local="$2"
+    [ "$#" -ne 2 ] && error_msg "Usage: adb_pull <remoteFile> <localFile>"
+    local remoteFile="$1"
+    local localFile="$2"
 
-    info_msg "Pulling ${remote} from devcie ${ANDROID_SERIAL}"
-    adb pull "${remote}" "${local}"
+    info_msg "Pulling ${remoteFile} from device ${ANDROID_SERIAL}"
+    adb pull "${remoteFile}" "${localFile}"
 }
 
 adb_shell_which() {
     [ "$#" -ne 1 ] && error_msg "Usage: adb_shell_which <cmd>"
-    cmd="$1"
+    local cmd="$1"
     # Only latest version adb able to return exit code.
     # Check if output of which is empty is a more reliable way.
-    which_output="$(adb shell "echo which ${cmd} | su")"
+    local which_output="$(adb shell "echo which ${cmd} | su")"
     info_msg "Output of which: *${which_output}*"
     if [ -n "${which_output}" ]; then
         return 0
@@ -238,7 +242,7 @@ adb_shell_which() {
 }
 
 disable_suspend() {
-    value="true"
+    local value="true"
     if [ -n "$1" ]; then
         value="$1"
     fi
@@ -274,8 +278,8 @@ parse_common_args() {
 #   AP_SSID: "${AP_SSID}"
 #   AP_KEY: "${AP_KEY}"
 adb_join_wifi() {
-    AP_SSID=$1
-    AP_KEY=$2
+    local AP_SSID=$1
+    local AP_KEY=$2
     if [ -z "${AP_SSID}" ] || [ -z "${AP_KEY}" ]; then
         # Try to find the WIFI AP information specified by the job definition if not specified via command line
         lava_test_dir="$(find /lava-* -maxdepth 0 -type d -regex '/lava-[0-9]+' 2>/dev/null | sort | tail -1)"

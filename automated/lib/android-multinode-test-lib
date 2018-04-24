@@ -7,17 +7,17 @@
 open_adb_tcpip_on_local_device() {
     [ "$#" -lt 2 -o "$#" -gt 3 ] && \
         error_msg "Usage: open_adb_tcpip_on_local_device adb_tcpip_retries timeout_in_seconds [adb_port]"
-    adb_tcpip_retries="$1"
-    timeout_in_seconds="$2"
-    adb_port="$3"
+    local adb_tcpip_retries="$1"
+    local timeout_in_seconds="$2"
+    local adb_port="$3"
     if [ -z "${adb_port}" ]; then
-        adb_port=5555    # default port assumed by adb connect
+        local adb_port=5555    # default port assumed by adb connect
     fi
 
-    end=$(( $(date +%s) + timeout_in_seconds ))
+    local end=$(( $(date +%s) + timeout_in_seconds ))
 
-    retVal=0
-    ipAddress="$(get_ip_address ${timeout_in_seconds} || retVal=$?)"
+    local retVal=0
+    local ipAddress="$(get_ip_address ${timeout_in_seconds} || retVal=$?)"
     if [ "${retVal}" -ne 0 ]; then
         error_msg "get_ip_address failed unexpectedly."
         exit 1
@@ -26,14 +26,14 @@ open_adb_tcpip_on_local_device() {
         error_msg "Device has no ip address (network not connected?)"
         exit 1
     fi
-    dutAddress="${ipAddress}:${adb_port}"
+    local dutAddress="${ipAddress}:${adb_port}"
 
     # adb tcpip may fail with different reasons
     # (e.g., "error: protocol fault (couldn't read status): Connection reset by peer").
     # Just hope that it works after a few retries.
-    retry=0
+    local retry=0
     while [ "${retry}" -lt "${adb_tcpip_retries}" ]; do
-      retVal=0
+      local retVal=0
       adb tcpip "${adb_port}" || retVal=$?
       if [ "${retVal}" -eq 0 ]; then break; fi
       info_msg "adb tcpip apparently failed. Retrying in a moment..."
@@ -42,10 +42,10 @@ open_adb_tcpip_on_local_device() {
     done
     # adb tcpip sometimes takes some time
     # (on FP2 Android 7 test builds, up to 10 seconds were observed)
-    success=false
+    local success=false
     while [ "$(date +%s)" -lt "$end" ]; do
         if [ $(adb connect "${dutAddress}" | grep -c '^connected to ') -eq 1 ]; then
-            success=true
+            local success=true
             break
         fi
         sleep 1
@@ -68,9 +68,9 @@ open_adb_tcpip_on_local_device() {
 share_local_device_over_adb_tcpip() {
     [ "$#" -lt 2 -o "$#" -gt 3 ] && \
         error_msg "Usage: share_local_device_over_adb_tcpip adb_tcpip_retries timeout_in_seconds [adb_port]"
-    adb_tcpip_retries="$1"
-    timeout_in_seconds="$2"
-    adb_port="$3"
+    local adb_tcpip_retries="$1"
+    local timeout_in_seconds="$2"
+    local adb_port="$3"
 
     open_adb_tcpip_on_local_device "${adb_tcpip_retries}" "${timeout_in_seconds}" "${adb_port}"
 
@@ -97,16 +97,16 @@ connect_to_remote_adb_tcpip_devices() {
     lava-send dutAddress
     lava-wait-all dutAddress
 
-    cacheLines="$(cat "/tmp/lava_multi_node_cache.txt" | grep "dutAddress" | grep -v '^$')"
-    deviceWorkerMapping=""
+    local cacheLines="$(cat "/tmp/lava_multi_node_cache.txt" | grep "dutAddress" | grep -v '^$')"
+    local deviceWorkerMapping=""
 
     for line in $cacheLines; do
         # <workerJobId>:dutAddress=<dutAddress>
-        dutAddress="$(echo "$line"| sed 's/.*dutAddress=//')"
-        workerHost="$(echo "$line" | cut -d: -f1)"
-        deviceWorkerMapping="${deviceWorkerMapping}${dutAddress};${workerHost}\n"
+        local dutAddress="$(echo "$line"| sed 's/.*dutAddress=//')"
+        local workerHost="$(echo "$line" | cut -d: -f1)"
+        local deviceWorkerMapping="${deviceWorkerMapping}${dutAddress};${workerHost}\n"
     done
-    deviceWorkerMapping="$(echo "${deviceWorkerMapping}" | grep -v '^$')"
+    local deviceWorkerMapping="$(echo "${deviceWorkerMapping}" | grep -v '^$')"
 
     lava-sync finishHandover
     # adb is not super reliable, it too often sees connected and authorized devices as "offline"
@@ -114,32 +114,32 @@ connect_to_remote_adb_tcpip_devices() {
 
     # Connect to remote devices and wait until they appear online
     for deviceToWorker in ${deviceWorkerMapping}; do
-        device="$(echo ${deviceToWorker} | cut -d';' -f1)"
+        local device="$(echo ${deviceToWorker} | cut -d';' -f1)"
         adb connect "${device}"
     done
 
     for deviceToWorker in ${deviceWorkerMapping}; do
-        device="$(echo ${deviceToWorker} | cut -d';' -f1)"
-        retVal=0
+        local device="$(echo ${deviceToWorker} | cut -d';' -f1)"
+        local retVal=0
         if ! timeout "${adb_connect_timeout}" adb -s "${device}" wait-for-device; then
             error_fatal "adb wait-for-device for ${device} timed out after ${adb_connect_timeout} seconds."
         fi
     done
 
-    numRemoteDevices="$(echo "${deviceWorkerMapping}" | wc -l)"
+    local numRemoteDevices="$(echo "${deviceWorkerMapping}" | wc -l)"
     info_msg "All ${numRemoteDevices} remote devices are connected and online."
 
     info_msg "Now adding devices locally connected via USB."
-    connectedDevices="$(adb devices | grep -E '^([:\.a-z0-9]+)\s+device$' | cut -f1)"
-    remoteOnlyMapping="${deviceWorkerMapping}"
-    deviceWorkerMapping="${deviceWorkerMapping}\n"
+    local connectedDevices="$(adb devices | grep -E '^([:\.a-z0-9]+)\s+device$' | cut -f1)"
+    local remoteOnlyMapping="${deviceWorkerMapping}"
+    local deviceWorkerMapping="${deviceWorkerMapping}\n"
     for device in ${connectedDevices}; do
         if [ "$(echo "${remoteOnlyMapping}" | cut -d';' -f1 | grep -xc "${device}")" -eq 0 ]; then
-            deviceWorkerMapping="${deviceWorkerMapping}${device};\n"
+            local deviceWorkerMapping="${deviceWorkerMapping}${device};\n"
             info_msg "Local device: ${device}"
         fi
     done
-    deviceWorkerMapping="$(echo "${deviceWorkerMapping}" | grep -v '^$')"
+    local deviceWorkerMapping="$(echo "${deviceWorkerMapping}" | grep -v '^$')"
 
     if [ "${device_worker_mapping_file}" ]; then
         # Make mapping between attached DUTs and worker job ids and accessible to subsequent tests:
