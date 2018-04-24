@@ -32,7 +32,7 @@ open_adb_tcpip_on_local_device() {
     # (e.g., "error: protocol fault (couldn't read status): Connection reset by peer").
     # Just hope that it works after a few retries.
     local retry=0
-    while [ "${retry}" -lt "${adb_tcpip_retries}" ]; do
+    while [ "${retry}" -lt "${adb_tcpip_retries}" -a "$(date +%s)" -lt "$end" ]; do
       local retVal=0
       adb tcpip "${adb_port}" || retVal=$?
       if [ "${retVal}" -eq 0 ]; then break; fi
@@ -40,6 +40,9 @@ open_adb_tcpip_on_local_device() {
       sleep 5
       adb usb || true # In between, make sure to have some default state.
     done
+    if [ "${retVal}" -ne 0 ]; then
+        error_fatal "Could not prepare the device for adb tcpip connections: adb tcpip failed."
+    fi
     # adb tcpip sometimes takes some time
     # (on FP2 Android 7 test builds, up to 10 seconds were observed)
     local success=false
@@ -55,7 +58,7 @@ open_adb_tcpip_on_local_device() {
     adb disconnect "${dutAddress}" 1>/dev/null 2>/dev/null || true
 
     if [ "${success}" = false ]; then
-        error_fatal "Could not prepare the device for adb tcpip connections."
+        error_fatal "Could not prepare the device for adb tcpip connections: device is not reachable via network."
     fi
 }
 
