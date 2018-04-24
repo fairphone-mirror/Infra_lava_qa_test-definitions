@@ -78,7 +78,19 @@ class Device:
         # However, when running this script directly, there is no such thing as a remote worker ID,
         # and reconnect attempts to remote devices may still be useful.
         if not self.is_tcpip_device:
-            return False
+            # On local devices, we can currently only try to recover from fastboot.
+            # This would be a good point for a hard reset.
+            # NOTE: If the boot/reboot process takes longer than the specified timeout, this
+            # function will return failure, but the device can still become accessible in the next
+            # iteration of device availability checks.
+            fastbootRebootTimeout = 10  # There is no point in waiting longer for fastboot
+            subprocess.run(['timeout', str(fastbootRebootTimeout),
+                'fastboot', '-s', self.serial_or_address, 'reboot'])
+            bootTimeout = max(10, int(reconnectTimeout) - fastbootRebootTimeout)
+            return subprocess.run(['sh', '-c', '. ../../../lib/sh-test-lib && '
+                '. ../../../lib/android-test-lib && export ANDROID_SERIAL="%s" && '
+                'wait_boot_completed %s' % (self.serial_or_address, bootTimeout)]).returncode == 0
+
         # adb may not yet have realized that the connection is broken
         subprocess.run(['adb', 'disconnect', self.serial_or_address])
         time.sleep(5) # adb connect ~often~ fails when called ~directly~ after disconnect.
