@@ -14,6 +14,7 @@ TEST_RETRY_PARAMS="run cts --disable-reboot --skip-preconditions --skip-device-i
 MAX_RETRIES="10"
 RETRIES_IF_UNCHANGED="3"
 TEST_PATH="android-cts"
+STATE_CHECK_FREQUENCY="60"
 RESULT_FORMAT="aggregated"
 RESULT_FILE="$(pwd)/output/result.txt"
 export RESULT_FILE
@@ -25,11 +26,11 @@ AP_SSID=""
 AP_KEY=""
 
 usage() {
-    echo "Usage: $0 [-o timeout] [ -m deviceWorkerMappingFile] [-c cts_url] [-t test_params] [-u test_retry_params] [-i max_retries] [-i retries_if_unchanged] [-p test_path] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
+    echo "Usage: $0 [-o timeout] [ -m deviceWorkerMappingFile] [-c cts_url] [-t test_params] [-u test_retry_params] [-i max_retries] [-i retries_if_unchanged] [-p test_path] [-s state_check_frequency] [-r <aggregated|atomic>] [-f failures_printed] [-a <ap_ssid>] [-k <ap_key>]" 1>&2
     exit 1
 }
 
-while getopts ':o:m:c:t:u:i:j:p:r:f:a:k:' opt; do
+while getopts ':o:m:c:t:u:i:j:p:s:r:f:a:k:' opt; do
     case "${opt}" in
         o) TIMEOUT="${OPTARG}" ;;
         m) DEVICE_WORKER_MAPPING_FILE="${OPTARG}" ;;
@@ -39,6 +40,7 @@ while getopts ':o:m:c:t:u:i:j:p:r:f:a:k:' opt; do
         i) MAX_RETRIES="${OPTARG}" ;;
         j) RETRIES_IF_UNCHANGED="${OPTARG}" ;;
         p) TEST_PATH="${OPTARG}" ;;
+        s) STATE_CHECK_FREQUENCY="${OPTARG}" ;;
         r) RESULT_FORMAT="${OPTARG}" ;;
         f) FAILURES_PRINTED="${OPTARG}" ;;
         a) AP_SSID="${OPTARG}" ;;
@@ -115,8 +117,8 @@ info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
 unset ANDROID_SERIAL
 
 ./tradefed-runner-multinode.py -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" \
-    -j "${RETRIES_IF_UNCHANGED}" -p "${TEST_PATH}" -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" \
-    -m "${DEVICE_WORKER_MAPPING_FILE}"
+    -j "${RETRIES_IF_UNCHANGED}" -p "${TEST_PATH}" -s "${STATE_CHECK_FREQUENCY}" \
+    -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -m "${DEVICE_WORKER_MAPPING_FILE}"
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
     export ANDROID_SERIAL; disable_suspend false

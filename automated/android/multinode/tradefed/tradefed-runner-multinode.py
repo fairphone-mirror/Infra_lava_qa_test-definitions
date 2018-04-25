@@ -291,6 +291,10 @@ parser.add_argument('-j', dest='RETRIES_IF_UNCHANGED', required=False, default=3
                     help="Number of retries if the failure count does not change.")
 parser.add_argument('-p', dest='TEST_PATH', required=True,
                     help="path to tradefed package top directory")
+parser.add_argument('-s', dest='STATE_CHECK_FREQUENCY', required=False, default=60, type=int,
+                    help="Every STATE_CHECK_FREQUENCY seconds, the state of connected devices is \
+                    checked and the last few lines TradeFed output are printed. Increase this time \
+                    for large test suite runs to reduce the noise in the LAVA logs.")
 parser.add_argument('-r', dest='RESULTS_FORMAT', required=False,
                     default=AGGREGATED, choices=[AGGREGATED, ATOMIC],
                     help="The format of the saved results. 'aggregated' means number of \
@@ -468,7 +472,7 @@ while child.isalive():
     m = child.expect(['ResultReporter: Full Result:',
                       'ConsoleReporter:.*Test run failed to complete.',
                       pexpect.TIMEOUT],
-                     timeout=60)
+                     timeout=args.STATE_CHECK_FREQUENCY)
 
     # TradeFed run not finished yet, continue to wait.
     if m == 2:
@@ -491,8 +495,8 @@ while child.isalive():
     # Once all tests and reruns finished, exit from TradeFed shell to throw EOF,
     # which sets child.isalive() to false.
     try:
-        child.expect(prompt, timeout=60)
         logger.debug('Checking TradeFed session result...')
+        child.expect(prompt, timeout=60)
         child.sendline('list results')
         child.expect(results_heading_re, timeout=60)
         results_line_re = re.compile('(%s)%s' %
