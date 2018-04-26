@@ -521,9 +521,10 @@ while child.isalive():
         logger.info('Finished TradeFed session %s. %s of %s modules completed with %s passed ' \
             'tests and %s failures.' % (tradefed_session_id, str(modules_completed),
                 str(modules_total), str(pass_count), str(failure_count)))
-    except pexpect.TIMEOUT as e:
+    except (pexpect.TIMEOUT, pexpect.EOF) as e:
+        logger.error('Unexpected TradeFed output/behavior while trying to fetch test run results. '
+            'Printing the exception and killing the TradeFed process...')
         print(e)
-        logger.error('Timeout while fetching the result summary. Force killing the child process...')
         child.terminate(force=True)
         break
 
