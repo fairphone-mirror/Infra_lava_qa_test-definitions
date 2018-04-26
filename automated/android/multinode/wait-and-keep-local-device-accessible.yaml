@@ -35,7 +35,7 @@ run:
                 && open_adb_tcpip_on_local_device \
                   "${ADB_TCPIP_RETRIES}" "${ADB_CONNECT_TEST_TIMEOUT}" "${ADBPORT}" \
                 || returnValue=$?
-              if [ "$returnValue" -ne 0]; then
+              if [ "$returnValue" -ne 0 ]; then
                 result=false
                 echo "WARNING: Reconnect attempt failed."
               fi
