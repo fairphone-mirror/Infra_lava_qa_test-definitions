@@ -116,10 +116,16 @@ info_msg "About to run tradefed shell on following devices: ${ANDROID_SERIALS}"
 # This part is critical: if this is set, TradeFed will only connect to the one specified device.
 unset ANDROID_SERIAL
 
+returnValue=0
 ./tradefed-runner-multinode.py -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" \
     -j "${RETRIES_IF_UNCHANGED}" -p "${TEST_PATH}" -s "${STATE_CHECK_FREQUENCY}" \
-    -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -m "${DEVICE_WORKER_MAPPING_FILE}"
+    -r "${RESULT_FORMAT}" -f "${FAILURES_PRINTED}" -m "${DEVICE_WORKER_MAPPING_FILE}" \
+    || returnValue=$?
+
+if [ "${returnValue}" -ne 0 ]; then
+    warn_msg "The TradeFed runner reported failure."
+fi
 
 IFS=$','; for ANDROID_SERIAL in ${ANDROID_SERIALS}; do
-    export ANDROID_SERIAL; disable_suspend false
+    export ANDROID_SERIAL; disable_suspend false || true
 done; unset IFS
