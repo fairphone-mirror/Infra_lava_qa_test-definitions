@@ -30,10 +30,10 @@ run:
             reconnectDevice() {
               timeout 10 fastboot reboot || true
               local returnValue=0
-              wait_boot_completed "${BOOT_TIMEOUT}" \
-                && wait_network_connected "${NETWORK_TIMEOUT}" \
+              sh -c "wait_boot_completed \"${BOOT_TIMEOUT}\" \
+                && wait_network_connected \"${NETWORK_TIMEOUT}\" \
                 && open_adb_tcpip_on_local_device \
-                  "${ADB_TCPIP_RETRIES}" "${ADB_CONNECT_TEST_TIMEOUT}" "${ADBPORT}" \
+                  \"${ADB_TCPIP_RETRIES}\" \"${ADB_CONNECT_TEST_TIMEOUT}\" \"${ADBPORT}\"" \
                 || returnValue=$?
               if [ "$returnValue" -ne 0 ]; then
                 result=false
