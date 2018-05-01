@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
 
+import argparse
 import datetime
+import logging
 import os
+import pexpect
 import re
-import sys
-import shlex
+import re
 import shutil
 import subprocess
-import xml.etree.ElementTree as ET
-import pexpect
-import argparse
-import logging
+import sys
 import time
 
+
 sys.path.insert(0, '../../../lib/')
-import py_test_lib  # nopep8
+sys.path.insert(1, '../../')
+import py_test_lib                              # nopep8
+import tradefed.result_parser as result_parser  # nopep8
+
 
 OUTPUT = '%s/output' % os.getcwd()
 RESULT_FILE = '%s/result.txt' % OUTPUT
 TRADEFED_STDOUT = '%s/tradefed-stdout.txt' % OUTPUT
 TRADEFED_LOGCAT = '%s/tradefed-logcat-%s.txt' % (OUTPUT, '%s')
-AGGREGATED = 'aggregated'
-ATOMIC = 'atomic'
+
 
 class Device:
     tcpip_device_re = re.compile("^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$")
@@ -85,25 +87,26 @@ class Device:
             # iteration of device availability checks.
             fastbootRebootTimeout = 10  # There is no point in waiting longer for fastboot
             subprocess.run(['timeout', str(fastbootRebootTimeout),
-                'fastboot', '-s', self.serial_or_address, 'reboot'])
+                            'fastboot', '-s', self.serial_or_address, 'reboot'])
             bootTimeout = max(10, int(reconnectTimeout) - fastbootRebootTimeout)
-            return subprocess.run(['sh', '-c', '. ../../../lib/sh-test-lib && '
-                '. ../../../lib/android-test-lib && export ANDROID_SERIAL="%s" && '
-                'wait_boot_completed %s' % (self.serial_or_address, bootTimeout)]).returncode == 0
+            return subprocess.run(
+                ['sh', '-c', '. ../../../lib/sh-test-lib && . ../../../lib/android-test-lib && '
+                    'export ANDROID_SERIAL="%s" && wait_boot_completed %s'
+                    % (self.serial_or_address, bootTimeout)]).returncode == 0
 
         # adb may not yet have realized that the connection is broken
         subprocess.run(['adb', 'disconnect', self.serial_or_address])
-        time.sleep(5) # adb connect ~often~ fails when called ~directly~ after disconnect.
+        time.sleep(5)   # adb connect ~often~ fails when called ~directly~ after disconnect.
 
         if subprocess.run(['timeout', str(reconnectTimeout), 'adb', 'connect',
-            self.serial_or_address]).returncode != 0:
+                           self.serial_or_address]).returncode != 0:
             return False
         if not self.check_available():
             return False
         # reestablish logcat connection
         self.tradefed_logcat.kill()
         self.tradefed_logcat = subprocess.Popen(['adb', '-s', self.serial_or_address, 'logcat'],
-            stdout=self.tradefed_logcat_out)
+                                                stdout=self.tradefed_logcat_out)
         return True
 
     def release(self):
@@ -116,23 +119,25 @@ class Device:
         This function implements the counterpart of wait-and-keep-local-device-accessible.yaml
         It is basically a no-op when running outside LAVA.
         """
-        if (self.worker_job_id is None      # Nothing to do for local devices,
-            or not Device.EXEC_IN_LAVA):    # and nothing to do when not called by LAVA.
+        if (self.worker_job_id is None          # Nothing to do for local devices,
+                or not Device.EXEC_IN_LAVA):    # and nothing to do when not called by LAVA.
             self.worker_handshake_iteration += 1
             return True
 
         # All commands except release are followed by a lava-send from the worker side.
         wait_for_acc = (command != 'release')
 
-        subprocess.run(['lava-send',
-                'master-sync-%s-%s' % (self.worker_job_id, str(self.worker_handshake_iteration)),
-                'command=%s' % command])
+        subprocess.run(
+            ['lava-send', 'master-sync-%s-%s' % (self.worker_job_id,
+             str(self.worker_handshake_iteration)), 'command=%s' % command])
         if wait_for_acc:
-            subprocess.run(['lava-wait',
-                    "worker-sync-%s-%s" % (self.worker_job_id, str(self.worker_handshake_iteration))])
+            subprocess.run(
+                ['lava-wait', "worker-sync-%s-%s"
+                 % (self.worker_job_id, str(self.worker_handshake_iteration))])
             # TODO could check result variable from MultiNode cache
         self.worker_handshake_iteration += 1
         return True
+
 
 class RetryCheck:
     def __init__(self, total_max_retries, retries_if_unchanged):
@@ -152,7 +157,8 @@ class RetryCheck:
 
     def should_continue(self):
         return (self.current_retry < self.total_max_retries
-            and self.current_unchanged < self.retries_if_unchanged)
+                and self.current_unchanged < self.retries_if_unchanged)
+
 
 class ResultSummary:
     def __init__(self, failure_count, modules_completed, modules_total, timestamp):
@@ -163,7 +169,7 @@ class ResultSummary:
 
     def was_successful(self):
         return (self.failure_count == 0
-            and self.modules_completed == self.modules_total)
+                and self.modules_completed == self.modules_total)
 
     def __eq__(self, other):
         if isinstance(self, other.__class__):
@@ -187,7 +193,8 @@ parser.add_argument('-s', dest='STATE_CHECK_FREQUENCY', required=False, default=
                     checked and the last few lines TradeFed output are printed. Increase this time \
                     for large test suite runs to reduce the noise in the LAVA logs.")
 parser.add_argument('-r', dest='RESULTS_FORMAT', required=False,
-                    default=AGGREGATED, choices=[AGGREGATED, ATOMIC],
+                    default=result_parser.AGGREGATED,
+                    choices=[result_parser.AGGREGATED, result_parser.ATOMIC],
                     help="The format of the saved results. 'aggregated' means number of \
                     passed and failed tests are recorded for each module. 'atomic' means \
                     each test result is recorded separately")
@@ -196,9 +203,9 @@ parser.add_argument('-m', dest='DEVICE_WORKER_MAPPING_FILE', required=True,
                     adb tcpip, the LAVA worker job id should be given as second column, separated \
                     by semicolon.")
 
-## The total number of failed test cases to be printed for this job
-## Print too much failures would cause the lava job timed out
-## Default to not print any failures
+# The total number of failed test cases to be printed for this job
+# Print too much failures would cause the lava job timed out
+# Default to not print any failures
 parser.add_argument('-f', dest='FAILURES_PRINTED', type=int,
                     required=False, default=0,
                     help="Speciy the number of failed test cases to be\
@@ -229,7 +236,8 @@ try:
         for line in filter(None, (line.rstrip() for line in mappingFile)):
             deviceToWorker = line.split(sep=";")
             device_address = deviceToWorker[0]
-            worker_job_id = None if (len(deviceToWorker)==1 or not deviceToWorker[1]) else deviceToWorker[1]
+            worker_job_id = (None if (len(deviceToWorker) == 1 or not deviceToWorker[1])
+                             else deviceToWorker[1])
             devices.append(Device(device_address, worker_job_id))
 except OSError as e:
     logger.error("Mapping file cannot be opened: %s" % args.DEVICE_WORKER_MAPPING_FILE)
@@ -242,11 +250,13 @@ for device in devices:
     else:
         logger.info("%s (remote worker job id: %s)" % (device.serial_or_address, device.worker_job_id))
 
+
 def release_all_devices():
     for device in devices:
         device.release()
 
-def cleanup_and_exit(exit_code = 0):
+
+def cleanup_and_exit(exit_code=0):
     release_all_devices()
     sys.exit(exit_code)
 
@@ -271,7 +281,7 @@ if command is None:
     cleanup_and_exit(1)
 
 device_detected_re = re.compile(r'DeviceManager: Detected new device ')
-device_detected_search_re = re.compile(r'DeviceManager: Detected new device .*$', flags = re.M)
+device_detected_search_re = re.compile(r'DeviceManager: Detected new device .*$', flags=re.M)
 tradefed_start_retry_count = 5
 all_devices_names = set(device.serial_or_address for device in devices)
 for tradefed_start_retry in range(tradefed_start_retry_count):
@@ -283,30 +293,31 @@ for tradefed_start_retry in range(tradefed_start_retry_count):
             # 04-23 12:30:33 I/DeviceManager: Detected new device serial_or_address
             child.expect(device_detected_re, timeout=30)
             output_lines = subprocess.check_output(['tail', TRADEFED_STDOUT]).decode("utf-8")
-            matches = [ match[1].strip() for match in
-                (device_detected_re.split(line_match)
-                    for line_match in device_detected_search_re.findall(output_lines))
-                if len(match) == 2 and match[1] ]
+            matches = [match[1].strip() for match in
+                       (device_detected_re.split(line_match)
+                        for line_match in device_detected_search_re.findall(output_lines))
+                       if len(match) == 2 and match[1]]
             for match in matches:
                 try:
                     devices_to_detect.remove(match)
                 except KeyError:
-                    if not match in all_devices_names:
+                    if match not in all_devices_names:
                         logger.debug('Unexpected device detected: %s' % match)
 
     except (pexpect.TIMEOUT, pexpect.EOF):
         logger.warning('TradeFed did not detect all devices. Checking device availability and restarting TradeFed...')
         child.terminate(force=True)
-        missing_devices = [ device for device in devices if device.serial_or_address in devices_to_detect ]
+        missing_devices = [device for device in devices
+                           if device.serial_or_address in devices_to_detect]
         for device in missing_devices:
             if not device.ensure_available(logger=logger):
                 logger.error('adb device %s is not available and reconnection attempts failed. '
-                    'Aborting.' % device.serial_or_address)
+                             'Aborting.' % device.serial_or_address)
                 cleanup_and_exit(1)
 
 if devices_to_detect:
     logger.error('TradeFed did not detect all available devices after %s retries. Aborting.'
-        % tradefed_start_retry_count)
+                 % tradefed_start_retry_count)
     cleanup_and_exit(1)
 
 logger.info('Starting TradeFed shell test.')
@@ -343,13 +354,13 @@ while child.isalive():
         logger.debug('Dumping state of adb/usb devices.')
         child.sendline('dump logs')
         subprocess.run(['sh', '-c', '. ../../../lib/sh-test-lib && . ../../../lib/android-test-lib '
-            '&& adb_debug_info'])
+                        '&& adb_debug_info'])
         logger.debug('"adb devices" output')
         subprocess.run(['adb', 'devices'])
 
     if not living_devices:
         logger.error('adb connection to all devices lost!! Will wait for 5 minutes and terminating '
-            'tradefed shell test as adb connection is lost!')
+                     'tradefed shell test as adb connection is lost!')
         time.sleep(300)
         child.terminate(force=True)
         result = 'check-adb-connectivity fail'
@@ -357,7 +368,7 @@ while child.isalive():
         break
 
     logger.info("Currently available devices: %s" %
-        [device.serial_or_address for device in living_devices ])
+                [device.serial_or_address for device in living_devices])
 
     # Check if all tests finished every minute.
     m = child.expect(['ResultReporter: Full Result:',
@@ -390,9 +401,10 @@ while child.isalive():
         child.expect(prompt, timeout=60)
         child.sendline('list results')
         child.expect(results_heading_re, timeout=60)
-        results_line_re = re.compile('(%s)%s' %
-            (str(tradefed_session_id), # Expect the current session ID in the output
-            results_line_re_without_session))
+        results_line_re = \
+            re.compile('(%s)%s' %
+                       (str(tradefed_session_id),   # Expect the current session ID in the output
+                        results_line_re_without_session))
         child.expect(results_line_re, timeout=60)
         output_lines = subprocess.check_output(['tail', TRADEFED_STDOUT])
         output_lines_match = results_line_re.search(str(output_lines))
@@ -409,12 +421,13 @@ while child.isalive():
         timestamp = result_line_columns[6]
         result_summary = ResultSummary(failure_count, modules_completed, modules_total, timestamp)
         retry_check.post_result(result_summary)
-        logger.info('Finished TradeFed session %s. %s of %s modules completed with %s passed ' \
-            'tests and %s failures.' % (tradefed_session_id, str(modules_completed),
-                str(modules_total), str(pass_count), str(failure_count)))
+        logger.info('Finished TradeFed session %s. %s of %s modules completed with %s passed '
+                    'tests and %s failures.'
+                    % (tradefed_session_id, str(modules_completed),
+                       str(modules_total), str(pass_count), str(failure_count)))
     except (pexpect.TIMEOUT, pexpect.EOF) as e:
         logger.error('Unexpected TradeFed output/behavior while trying to fetch test run results. '
-            'Printing the exception and killing the TradeFed process...')
+                     'Printing the exception and killing the TradeFed process...')
         print(e)
         child.terminate(force=True)
         break
@@ -433,7 +446,7 @@ while child.isalive():
                 child.expect(prompt, timeout=60)
                 child.sendline('%s --retry %s' % (args.TEST_RETRY_PARAMS, str(tradefed_session_id)))
                 tradefed_session_id += 1
-                fail_to_complete = False # Reset as we have a new chance to complete.
+                fail_to_complete = False    # Reset as we have a new chance to complete.
             except pexpect.TIMEOUT:
                 print(e)
                 logger.error('Timeout while starting a TradeFed retry. Force killing the child process...')
@@ -466,6 +479,8 @@ tradefed_stdout.close()
 # Locate and parse test result.
 result_dir = '%s/results' % args.TEST_PATH
 parser = result_parser.TradefedResultParser(RESULT_FILE)
+parser.logger = logger
+parser.results_format = args.RESULTS_FORMAT
 parser.failures_to_print = args.FAILURES_PRINTED
-success = parse.parse_recursively(result_dir)
+success = parser.parse_recursively(result_dir)
 sys.exit(0 if success else 1)

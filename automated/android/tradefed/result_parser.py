@@ -3,6 +3,7 @@ import collections
 import logging
 import os
 import re
+import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, '../../lib/')
@@ -13,23 +14,25 @@ AGGREGATED = 'aggregated'
 ATOMIC = 'atomic'
 
 class TradefedResultParser:
-    def __init__(self, result_file):
-        self.result_file = result_file
-        self.logger = logging.getLogger('Tradefed')
+    def __init__(self, result_output_file):
+        self.result_output_file = result_output_file
+        self.logger = logging.getLogger()
         self.failures_to_print = 0
+        self.results_format = AGGREGATED
+        self.test_result_file_name = 'test_result.xml'
 
-    def parse_recursively(self, result_dir, test_result = 'test_result.xml'):
+    def parse_recursively(self, result_dir):
         if not os.path.exists(result_dir) or not os.path.isdir(result_dir):
             return False
         for root, dirs, files in os.walk(result_dir):
             for name in files:
-                if name != test_result:
+                if name != self.test_result_file_name:
                     continue
-                if not parser.parse(os.path.join(root, name), args.RESULTS_FORMAT)
+                if not self.parse(os.path.join(root, name)):
                     return False
         return True
 
-    def parse(self, xml_file, result_format):
+    def parse(self, xml_file):
         etree_file = open(xml_file)
         etree_content = etree_file.read()
         rx = re.compile("&#([0-9]+);|&#x([0-9a-fA-F]+);")
@@ -64,7 +67,7 @@ class TradefedResultParser:
         self.logger.info('Test modules in %s: %s'
                     % (xml_file, str(len(root.findall('Module')))))
 
-        if self.failures_to_print == 0 and result_format == AGGREGATED:
+        if self.failures_to_print == 0 and self.results_format == AGGREGATED:
             return True
         remaining_failures_to_print = self.failures_to_print
         for elem in root.findall('Module'):
@@ -74,7 +77,7 @@ class TradefedResultParser:
             else:
                 module_name = elem.attrib['name']
 
-            if result_format == AGGREGATED:
+            if self.results_format == AGGREGATED:
                 r = self.print_aggregated(module_name, elem, remaining_failures_to_print)
                 remaining_failures_to_print -= r.num_printed_failures
                 if r.failures_skipped:
@@ -84,8 +87,9 @@ class TradefedResultParser:
                                 'skipped.' % (self.failures_to_print))
                     return True
 
-            elif result_format == ATOMIC:
+            elif self.results_format == ATOMIC:
                 self.print_atomic(module_name, elem)
+        return True
 
     def print_aggregated(self, module_name, elem, failures_to_print):
         tests_executed = len(elem.findall('.//Test'))
@@ -93,17 +97,17 @@ class TradefedResultParser:
         tests_failed = len(elem.findall('.//Test[@result="fail"]'))
 
         result = '%s_executed pass %s' % (module_name, str(tests_executed))
-        py_test_lib.add_result(self.result_file, result)
+        py_test_lib.add_result(self.result_output_file, result)
 
         result = '%s_passed pass %s' % (module_name, str(tests_passed))
-        py_test_lib.add_result(self.result_file, result)
+        py_test_lib.add_result(self.result_output_file, result)
 
         failed_result = 'pass'
         if tests_failed > 0:
             failed_result = 'fail'
         result = '%s_failed %s %s' % (module_name, failed_result,
                                       str(tests_failed))
-        py_test_lib.add_result(self.result_file, result)
+        py_test_lib.add_result(self.result_output_file, result)
 
         # output result to show if the module is done or not
         tests_done = elem.get('done', 'false')
@@ -111,23 +115,22 @@ class TradefedResultParser:
             result = '%s_done fail' % module_name
         else:
             result = '%s_done pass' % module_name
-        py_test_lib.add_result(self.result_file, result)
+        py_test_lib.add_result(self.result_output_file, result)
 
         Result = collections.namedtuple('Result',
             ['num_printed_failures', 'failures_skipped'])
-        result = Result(0, False)
 
-        if failures_to_print = 0:
-            return result
+        if failures_to_print == 0:
+            return Result(0, False)
 
         # print failed test cases for debug
+        num_printed_failures = 0
         test_cases = elem.findall('.//TestCase')
         for test_case in test_cases:
             failed_tests = test_case.findall('.//Test[@result="fail"]')
             for failed_test in failed_tests:
-                if result.num_printed_failures == failures_to_print:
-                    result.failures_skipped = True
-                    return result
+                if num_printed_failures == failures_to_print:
+                    return Result(num_printed_failures, True)
                 test_name = '%s/%s.%s' % (module_name,
                                           test_case.get("name"),
                                           failed_test.get("name"))
@@ -138,12 +141,12 @@ class TradefedResultParser:
                                                 failure.get('message'))
 
                 self.logger.info('%s %s' % (test_name, failure_msg.strip()))
-                result.num_printed_failures += 1
+                num_printed_failures += 1
 
-        return result
+        return Result(num_printed_failures, False)
 
 
-    def print_aggregated(self, module_name, elem):
+    def print_atomic(self, module_name, elem):
         test_cases = elem.findall('.//TestCase')
         for test_case in test_cases:
             tests = test_case.findall('.//Test')
@@ -153,5 +156,5 @@ class TradefedResultParser:
                                                  test_case.get("name"),
                                                  atomic_test.get("name"))
                 py_test_lib.add_result(
-                    self.result_file, "%s %s" % (atomic_test_name,
+                    self.result_output_file, "%s %s" % (atomic_test_name,
                                             atomic_test_result))

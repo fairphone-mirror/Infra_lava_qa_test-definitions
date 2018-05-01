@@ -1,16 +1,18 @@
 #!/usr/bin/env python
 
+import argparse
 import datetime
+import logging
 import os
+import pexpect
 import re
-import sys
 import shlex
 import shutil
 import subprocess
-import pexpect
-import argparse
-import logging
+import sys
 import time
+
+import result_parser
 
 sys.path.insert(0, '../../lib/')
 import py_test_lib  # nopep8
@@ -172,6 +174,8 @@ if vts_monitor_enabled:
 # Locate and parse test result.
 result_dir = '%s/results' % args.TEST_PATH
 parser = result_parser.TradefedResultParser(RESULT_FILE)
+parser.logger = logger
+parser.results_format = args.RESULTS_FORMAT
 parser.failures_to_print = args.FAILURES_PRINTED
-success = parse.parse_recursively(result_dir)
+success = parser.parse_recursively(result_dir)
 sys.exit(0 if success else 1)
