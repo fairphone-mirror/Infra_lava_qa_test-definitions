@@ -3,6 +3,7 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 
 
 class Device:
