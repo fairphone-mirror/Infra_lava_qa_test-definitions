@@ -3,17 +3,19 @@
 ATTACHMENT=""
 ARTIFACTORIAL_URL=""
 ARTIFACTORIAL_TOKEN=""
+CURL_VERBOSE_FLAG=""
 
 usage() {
     echo "Usage: $0 [-a <attachment>] [-u <artifactorial_url>] [-t <artifactorial_token>]" 1>&2
     exit 1
 }
 
-while getopts ":a:u:t:" opt; do
+while getopts ":a:u:t:v" opt; do
     case "${opt}" in
         a) ATTACHMENT="${OPTARG}" ;;
         u) ARTIFACTORIAL_URL="${OPTARG}" ;;
         t) ARTIFACTORIAL_TOKEN="${OPTARG}" ;;
+        v) CURL_VERBOSE_FLAG="-v" ;;
         *) usage ;;
     esac
 done
@@ -39,7 +41,7 @@ if which lava-test-reference; then
         which lava-test-case && lava-test-case "test-attachment" --result "skip"
         exit 0
     else
-        return=$(curl -F "path=@${ATTACHMENT}" -F "token=${ARTIFACTORIAL_TOKEN}" "${ARTIFACTORIAL_URL}")
+        return=$(curl "${CURL_VERBOSE_FLAG}" -F "path=@${ATTACHMENT}" -F "token=${ARTIFACTORIAL_TOKEN}" "${ARTIFACTORIAL_URL}")
     fi
 
     attachmentBasename="$(basename "${ATTACHMENT}")"

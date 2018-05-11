@@ -68,11 +68,17 @@ run:
         - if ls /tmp/tradefed*; then cp -r /tmp/tradefed* ./output || true; fi
         - tar caf tradefed-output-$(date +%Y%m%d%H%M%S).tar.xz ./output
         - ATTACHMENT=$(ls tradefed-output-*.tar.xz)
-        - attachmentResult=0
-        - ../../../utils/upload-to-artifactorial.sh -a "${ATTACHMENT}" -u "${URL}" -t "${TOKEN}" || attachmentResult=$?
         - |
-            if [ "${attachmentResult}" -ne 0 ]; then
-                echo "WARNING: upload to Artifactorial failed."
+            for i in `seq 5`; do
+                attachmentResult=0
+                ../../../utils/upload-to-artifactorial.sh -a "${ATTACHMENT}" -u "${URL}" -t "${TOKEN}" -v || attachmentResult=$?
+                if [ "${attachmentResult}" -eq 0 ]; then break; fi
+                if [ "${i}" -lt 5 ]; then
+                    echo "WARNING: Upload to Artifactorial failed, waiting 5 minutes and retrying..."
+                    sleep 5m
+                else
+                    echo "WARNING: Upload to Artifactorial failed too often, not retrying anymore."
+                fi
             fi
         # Send test result to LAVA.
         - ../../../utils/send-to-lava.sh ./output/result.txt || true
