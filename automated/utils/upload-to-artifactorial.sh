@@ -42,10 +42,13 @@ if which lava-test-reference; then
         return=$(curl -F "path=@${ATTACHMENT}" -F "token=${ARTIFACTORIAL_TOKEN}" "${ARTIFACTORIAL_URL}")
     fi
 
-    if echo "${return}" | grep "$(basename "${ATTACHMENT}")"; then
+    attachmentBasename="$(basename "${ATTACHMENT}")"
+    if echo "${return}" | grep "${attachmentBasename}"; then
         lava-test-reference "test-attachment" --result "pass" --reference "${return}"
     else
         echo "test-attachment fail"
+        echo "Expected the basename of the attachment file (\"${attachmentBasename}\") to be part \
+of the Artifactorial URL, but curl returned \"${return}\"."
         which lava-test-case && lava-test-case "test-attachment" --result "fail"
     fi
 else
