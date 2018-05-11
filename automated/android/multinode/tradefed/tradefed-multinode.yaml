@@ -79,7 +79,7 @@ run:
                 else
                     echo "WARNING: Upload to Artifactorial failed too often, not retrying anymore."
                 fi
-            fi
+            done
         # Send test result to LAVA.
         - ../../../utils/send-to-lava.sh ./output/result.txt || true
         - userdel testuser -f -r || true
