@@ -71,7 +71,7 @@ run:
         - |
             for i in `seq 5`; do
                 attachmentResult=0
-                ../../../utils/upload-to-artifactorial.sh -a "${ATTACHMENT}" -u "${URL}" -t "${TOKEN}" -v || attachmentResult=$?
+                ../../../utils/upload-to-artifactorial.sh -a "${ATTACHMENT}" -u "${URL}" -t "${TOKEN}" -v -r || attachmentResult=$?
                 if [ "${attachmentResult}" -eq 0 ]; then break; fi
                 if [ "${i}" -lt 5 ]; then
                     echo "WARNING: Upload to Artifactorial failed, waiting 5 minutes and retrying..."

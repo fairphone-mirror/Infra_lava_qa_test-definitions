@@ -4,18 +4,29 @@ ATTACHMENT=""
 ARTIFACTORIAL_URL=""
 ARTIFACTORIAL_TOKEN=""
 CURL_VERBOSE_FLAG=""
+FAILURE_RETURN_VALUE=0
 
 usage() {
-    echo "Usage: $0 [-a <attachment>] [-u <artifactorial_url>] [-t <artifactorial_token>]" 1>&2
+    echo "Usage: $0 [-a <attachment>] [-u <artifactorial_url>] [-t <artifactorial_token>] [-v] [-r]" 1>&2
+    echo "  -a attachment           Path to the file to upload" 1>&2
+    echo "  -u artifactorial_url    URL to the folder in Artifactorial to upload to" 1>&2
+    echo "  -t artifactorial_token  Access token for Artifactorial. This script will try to fetch" 1>&2
+    echo "                          the token from (lava_test_dir)/secrets. If this file exists," 1>&2
+    echo "                          it overrides this parameter." 1>&2
+    echo "  -v      Pass -v (verbose) flag to curl for debugging." 1>&2
+    echo "  -r      Report failure. If the upload fails and this flag is set, the script will exit" 1>&2
+    echo "          with return value 1. If the upload is skipped (no URL or no token specified)," 1>&2
+    echo "          this script will still return 0." 1>&2
     exit 1
 }
 
-while getopts ":a:u:t:v" opt; do
+while getopts ":a:u:t:vr" opt; do
     case "${opt}" in
         a) ATTACHMENT="${OPTARG}" ;;
         u) ARTIFACTORIAL_URL="${OPTARG}" ;;
         t) ARTIFACTORIAL_TOKEN="${OPTARG}" ;;
         v) CURL_VERBOSE_FLAG="-v" ;;
+        r) FAILURE_RETURN_VALUE=1 ;;
         *) usage ;;
     esac
 done
@@ -52,6 +63,7 @@ if which lava-test-reference; then
         echo "Expected the basename of the attachment file (\"${attachmentBasename}\") to be part \
 of the Artifactorial URL, but curl returned \"${return}\"."
         which lava-test-case && lava-test-case "test-attachment" --result "fail"
+        exit "${FAILURE_RETURN_VALUE}"
     fi
 else
     echo "test-attachment skip"
