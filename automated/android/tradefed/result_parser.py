@@ -67,8 +67,6 @@ class TradefedResultParser:
         self.logger.info('Test modules in %s: %s'
                     % (xml_file, str(len(root.findall('Module')))))
 
-        if self.failures_to_print == 0 and self.results_format == AGGREGATED:
-            return True
         remaining_failures_to_print = self.failures_to_print
         for elem in root.findall('Module'):
             # Naming: Module Name + Test Case Name + Test Name
@@ -85,7 +83,6 @@ class TradefedResultParser:
                                 'failed, the output for the rest '
                                 'failed test cases will be '
                                 'skipped.' % (self.failures_to_print))
-                    return True
 
             elif self.results_format == ATOMIC:
                 self.print_atomic(module_name, elem)
