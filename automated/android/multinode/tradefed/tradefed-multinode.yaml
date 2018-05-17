@@ -81,8 +81,9 @@ run:
                 fi
             done
         # Send test result to LAVA.
+        - pwd
         - echo "Parsed results follow..."
-        - cat ./output/results.txt || true
+        - cat ./output/result.txt || true
         - ls -ahl ../../../utils/send-to-lava.sh
         - ../../../utils/send-to-lava.sh ./output/result.txt || true
         - userdel testuser -f -r || true
