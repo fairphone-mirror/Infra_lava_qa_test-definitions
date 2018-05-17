@@ -324,7 +324,7 @@ release_all_devices()
 tradefed_stdout.close()
 
 # Locate and parse test result.
-logger.debug("Now parsing TradeFed results...")
+logger.debug("Now parsing TradeFed results and writing to %s" % RESULT_FILE)
 result_dir = '%s/results' % args.TEST_PATH
 parser = result_parser.TradefedResultParser(RESULT_FILE)
 parser.logger = logger
