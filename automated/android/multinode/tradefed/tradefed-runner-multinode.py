@@ -325,10 +325,15 @@ tradefed_stdout.close()
 
 # Locate and parse test result.
 logger.debug("Now parsing TradeFed results and writing to %s" % RESULT_FILE)
-result_dir = '%s/results' % args.TEST_PATH
+result_dir_parent = '%s/results' % args.TEST_PATH
+# Log only results of the last run. It also lists all successful tests from previous runs.
+last_result_dir = \
+    os.path.join(result_dir_parent,
+        sorted([d for d in os.listdir(result_dir_parent)
+            if os.path.isdir(os.path.join(result_dir_parent, d))])[-1])
 parser = result_parser.TradefedResultParser(RESULT_FILE)
 parser.logger = logger
 parser.results_format = args.RESULTS_FORMAT
 parser.failures_to_print = args.FAILURES_PRINTED
-success = parser.parse_recursively(result_dir)
+success = parser.parse_recursively(last_result_dir)
 sys.exit(0 if success else 1)
