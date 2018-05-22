@@ -324,7 +324,6 @@ release_all_devices()
 tradefed_stdout.close()
 
 # Locate and parse test result.
-logger.debug("Now parsing TradeFed results and writing to %s" % RESULT_FILE)
 result_dir_parent = '%s/results' % args.TEST_PATH
 # Log only results of the last run. It also lists all successful tests from previous runs.
 last_result_dir = \

@@ -75,8 +75,6 @@ class TradefedResultParser:
             else:
                 module_name = elem.attrib['name']
 
-            self.logger.debug("Found results for module %s" % module_name)
-
             if self.results_format == AGGREGATED:
                 r = self.print_aggregated(module_name, elem, remaining_failures_to_print)
                 remaining_failures_to_print -= r.num_printed_failures
@@ -100,8 +98,6 @@ class TradefedResultParser:
 
         result = '%s_passed pass %s' % (module_name, str(tests_passed))
         py_test_lib.add_result(self.result_output_file, result)
-
-        self.logger.debug("module %s has %s failures" % (module_name, str(tests_failed)))
 
         failed_result = 'pass'
         if tests_failed > 0:
