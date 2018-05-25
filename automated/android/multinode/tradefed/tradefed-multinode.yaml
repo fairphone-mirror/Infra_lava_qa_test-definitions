@@ -47,6 +47,7 @@ params:
 
 run:
     steps:
+        - pwd
         - . ../../../lib/sh-test-lib    # for error_msg
         - |
             if [ -z "${DEVICE_WORKER_MAPPING}" -o ! -f "${DEVICE_WORKER_MAPPING}" ]; then
