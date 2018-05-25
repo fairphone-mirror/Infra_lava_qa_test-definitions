@@ -47,8 +47,7 @@ params:
 
 run:
     steps:
-        - pwd
-        - . ../../../lib/sh-test-lib    # for error_msg
+        - . ./automated/lib/sh-test-lib     # for error_msg
         - |
             if [ -z "${DEVICE_WORKER_MAPPING}" -o ! -f "${DEVICE_WORKER_MAPPING}" ]; then
                 lava-test-raise "Parameter DEVICE_WORKER_MAPPING must be defined and point to an existing file."
