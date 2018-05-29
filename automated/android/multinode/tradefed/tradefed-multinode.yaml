@@ -22,6 +22,9 @@ params:
     TEST_URL: "http://testdata.validation.linaro.org/cts/android-cts-7.1_r1.zip"
     TEST_PARAMS: "run cts -m CtsBionicTestCases --abi arm64-v8a --disable-reboot --skip-preconditions --skip-device-info"
     TEST_RETRY_PARAMS: ""
+    # Determine the number of shards automatically and add the `--shards N`
+    # parameter to the CTS invocation.
+    TEST_PARAMS_AUTO_SHARDS: "true"
     MAX_RETRIES: "10"
     RETRIES_IF_UNCHANGED: "3"
     # set to the name of the top directory in TEST_URL archive
@@ -59,6 +62,17 @@ run:
         - useradd -m testuser && echo "testuser created successfully"
         - cd ./automated/android/multinode/tradefed
         - chown testuser:testuser .
+        - |
+            if [ "${TEST_PARAMS_AUTO_SHARDS}" = "true" ]; then
+                numShards="$(lava-role list | grep -v '^$' | wc -l)"
+                info_msg "Determined number of shards based on MultiNode role counts: ${numShards}"
+                if [ "${numShards}" -ne 1 ]; then
+                    TEST_PARAMS="${TEST_PARAMS} --shards ${numShards}"
+                    if [ -n "${TEST_RETRY_PARAMS}" ]; then
+                        TEST_RETRY_PARAMS="${TEST_RETRY_PARAMS} --shards ${numShards}"
+                    fi
+                fi
+            fi
         # Run the actual TradeFed script. PATH is passed through to make lava MultiNode commands
         # available in the CTS execution scripts.
         - sudo -u testuser env "PATH=${PATH}" ./tradefed-multinode.sh -o "${TIMEOUT}" -c "${TEST_URL}" -t "${TEST_PARAMS}" -u "${TEST_RETRY_PARAMS}" -i "${MAX_RETRIES}" -j "${RETRIES_IF_UNCHANGED}" -p "${TEST_PATH}" -s "${STATE_CHECK_FREQUENCY}" -r "${RESULTS_FORMAT}" -m "${DEVICE_WORKER_MAPPING}" -f "${FAILURES_PRINTED}" -a "${AP_SSID}" -k "${AP_KEY}"
