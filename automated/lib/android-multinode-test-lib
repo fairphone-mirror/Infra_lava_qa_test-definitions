@@ -117,9 +117,19 @@ connect_to_remote_adb_tcpip_devices() {
     adb kill-server || true
 
     # Connect to remote devices and wait until they appear online
+
     for deviceToWorker in ${deviceWorkerMapping}; do
         local device="$(echo ${deviceToWorker} | cut -d';' -f1)"
-        adb connect "${device}"
+        for i in `seq 5`; do
+            local retVal=0
+            adb connect "${device}" || retVal="$?"
+            if [ "${retVal}" -eq 0 ]; then
+                break
+            fi
+            adb disconnect "${device}" || true
+            warn_msg "adb connect failed. Retrying in a minute..."
+            sleep 1m
+        done
     done
 
     for deviceToWorker in ${deviceWorkerMapping}; do
