@@ -171,8 +171,6 @@ logger.info('Starting TradeFed shell test.')
 try:
     child.expect(prompt, timeout=60)
     child.sendline(args.TEST_PARAMS)
-    child.sendline('list invocations')
-    time.sleep(5)
 except pexpect.TIMEOUT:
     result = 'lunch-tf-shell fail'
     py_test_lib.add_result(RESULT_FILE, result)
@@ -248,8 +246,6 @@ while child.isalive():
     try:
         logger.debug('Checking TradeFed session result...')
         child.expect(prompt, timeout=60)
-        child.sendline('list invocations')
-        time.sleep(5)
         child.sendline('list results')
         child.expect(results_heading_re, timeout=60)
         results_line_re = \
@@ -276,8 +272,6 @@ while child.isalive():
                     'tests and %s failures.'
                     % (tradefed_session_id, str(modules_completed),
                        str(modules_total), str(pass_count), str(failure_count)))
-        child.sendline('list invocations')
-        time.sleep(5)
     except (pexpect.TIMEOUT, pexpect.EOF) as e:
         logger.error('Unexpected TradeFed output/behavior while trying to fetch test run results. '
                      'Printing the exception and killing the TradeFed process...')
@@ -309,8 +303,6 @@ while child.isalive():
 
     try:
         child.expect(prompt, timeout=60)
-        child.sendline('list invocations')
-        time.sleep(5)
         logger.debug('Sending "exit" command to TF shell...')
         child.sendline('exit')
         child.expect(pexpect.EOF, timeout=60)
