@@ -117,9 +117,10 @@ command = None
 prompt = None
 results_heading_re = None
 results_line_re = None
-if args.TEST_PATH == "android-cts":
-    command = "android-cts/tools/cts-tradefed"
-    prompt = "cts-tf >"
+if args.TEST_PATH == "android-cts" or args.TEST_PATH == "android-gts":
+    suite = args.TEST_PATH[-3:]
+    command = "android-%s/tools/%s-tradefed" % (suite, suite)
+    prompt = "%s-tf >" % suite
     results_heading_re = re.compile(r'Session\s+Pass\s+Fail\s+Modules\s+Complete\s+Result Directory\s+Test Plan\s+Device serial\(s\)\s+Build ID\s+Product')
     results_line_re_without_session = r'\s+(\d+\s+){3,3}(of)\s+\d+\s+'
 
